@@ -87,7 +87,11 @@ def retrieve(course_id, question, region_ids=(), limit=8):
             evidence.append({'id':f'p{pk}', 'page_id':pk, 'source_id':page.source_id, 'source_title':page.source.title, 'page_number':page.number, 'text':evidence_window(page.text,tokens)})
         if len(evidence)>=limit:
             break
-    return evidence[:limit]
+    from .content import retrieve_content
+    # Accepted transcriptions have their own identities; never substitute them
+    # for exact legacy page quotations or mutate the original search index.
+    accepted = retrieve_content(course_id, question, limit=min(4, limit))
+    return (evidence[:max(0, limit-len(accepted))] + accepted)[:limit]
 
 def validate_citations(citations, evidence):
     if not isinstance(citations,list) or len(citations)>30:
@@ -97,7 +101,10 @@ def validate_citations(citations, evidence):
         if not isinstance(item,dict):
             raise ValueError('Invalid citation.')
         quote = item.get('quote')
-        match = next((e for e in evidence if e['page_id']==item.get('page_id') and e.get('region_id')==item.get('region_id')), None)
+        match = next((e for e in evidence if e['page_id']==item.get('page_id')
+                      and e.get('region_id')==item.get('region_id')
+                      and e.get('content_revision_id')==item.get('content_revision_id')
+                      and e.get('block_id')==item.get('block_id')), None)
         visual = bool(match and match.get('image_supplied') and item.get('visual') is True and item.get('region_id') and quote == '' and not match['text'].strip())
         if not visual and (not match or not isinstance(quote,str) or not quote.strip() or len(quote)>1200 or quote not in match['text']):
             raise ValueError('A citation did not match the retrieved source exactly.')

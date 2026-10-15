@@ -40,7 +40,7 @@ export function JobsPanel({ jobs, status, demo, onClose, onJobsChange, onStatusC
           {jobs.length === 0 ? <p className="empty-copy">No course jobs yet.</p> : jobs.map((job) => (
             <article className="job-row" key={job.id}>
               <div className={`job-icon ${job.status}`}>{job.status === 'complete' ? <IconCheck size={18} /> : job.status === 'failed' ? <IconAlertTriangle size={18} /> : <IconRefresh size={18} />}</div>
-              <div><strong>{job.kind}</strong><span>{job.status}{job.status === 'running' ? `, ${Math.round(job.progress)}%` : ''}</span>{job.error && <small>{job.error}</small>}</div>
+              <div><strong>{job.kind}</strong><span>{job.status}{job.status === 'running' ? `, ${Math.round(job.progress)}%` : ''}</span>{job.error && <small>{job.error}</small>}{job.kind === 'live_export' && job.status === 'complete' && typeof job.result?.video_url === 'string' && job.result.video_url.startsWith('/media/live_exports/') && <a href={job.result.video_url} download>Download MP4</a>}</div>
               <div className="job-actions">{(['queued', 'running'] as Job['status'][]).includes(job.status) && <button className="button compact" type="button" onClick={() => void act(job, 'cancel')}>Cancel</button>}{(['failed', 'paused'] as Job['status'][]).includes(job.status) && <button className="button compact" type="button" onClick={() => void act(job, 'retry')}><IconPlayerPlay size={15} aria-hidden="true" /> Retry</button>}</div>
             </article>
           ))}

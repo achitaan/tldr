@@ -88,6 +88,10 @@ export type Conversation = {
 }
 
 export type ChatContext = {
+  version?: 1
+  overrides?: Record<string, number>
+  exploration_segment_id?: string
+  practice_id?: string
   revision_id?: Id
   scene_id?: string
   time_seconds?: number
@@ -216,6 +220,7 @@ export type TeachingPlanReport = {
 }
 
 export type LessonRevision = {
+  format?: 'legacy_manim' | 'live_scene_v1'
   id: Id
   lesson: Id
   number: number
@@ -275,7 +280,7 @@ export type PracticeCheckpoint = {
 export type Job = {
   id: Id
   course: Id
-  kind: 'ingest' | 'chat' | 'lesson' | 'render'
+  kind: 'ingest' | 'chat' | 'lesson' | 'render' | 'live_compile' | 'live_export' | 'live_generate'
   status: 'queued' | 'running' | 'complete' | 'failed' | 'cancelled' | 'paused'
   progress: number
   error?: string

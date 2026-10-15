@@ -17,7 +17,8 @@ def cancelled(job_id):
 def claim(kind):
     with transaction.atomic():
         query = Job.objects.filter(status='queued')
-        query = query.filter(kind='render') if kind=='render' else query.exclude(kind='render')
+        render_kinds = ['render', 'live_compile', 'live_export']
+        query = query.filter(kind__in=render_kinds) if kind=='render' else query.exclude(kind__in=render_kinds)
         job = query.first()
         if job and Job.objects.filter(pk=job.id,status='queued').update(status='running',worker_active=True,progress=5,error='',updated_at=timezone.now()):
             job.status='running'
@@ -29,6 +30,7 @@ def prompt_base(evidence):
             'Use only the provided evidence for course-specific claims. Clearly label general explanation and uncertainty. '
             'Do not invent citations, protocols, facts or quotes. Return only strict JSON. '
             'Citations must be {page_id:integer,quote:exact substring,region_id:integer only for a region}. '
+            'For accepted transcription evidence, also copy content_revision_id and block_id; label it as an accepted transcription, never an exact original quotation. '
             'Write prose equations with explicit \\( ... \\) inline or \\[ ... \\] display delimiters. '
             'Keep lesson narration in spoken words and place typeset equations in equation objects. '
             'Never include executable code, HTML or remote assets in a lesson. EVIDENCE:\n'+json.dumps(evidence,ensure_ascii=False)+'\n')
@@ -38,6 +40,9 @@ def contextual_material(course_id, context):
     if not context.get('revision_id'):
         return [], context
     revision=Revision.objects.get(pk=context['revision_id'],lesson__course_id=course_id)
+    if revision.format == 'live_scene_v1':
+        from .live import contextual_material as live_contextual_material
+        return live_contextual_material(course_id, context)
     scene=next(s for ch in revision.spec['chapters'] for s in ch['scenes'] if s['id']==context['scene_id'])
     references=set(scene['source_refs'])
     evidence=[]
@@ -134,14 +139,24 @@ def run_job(job):
         if job.kind=='ingest':
             from .ingestion import ingest
             source = Source.objects.get(pk=job.payload['source_id'],course_id=job.course_id)
-            ingest(source,cancelled=lambda:cancelled(job.id))
-            result,updates = {'source_id':source.id},{}
+            extracted_source=ingest(source,cancelled=lambda:cancelled(job.id))
+            result,updates = {'source_id':extracted_source.id,
+                              'predecessor_source_id':source.id if extracted_source.id!=source.id else None},{}
         elif job.kind=='chat':
             result,updates = chat_job(job)
         elif job.kind=='lesson':
             result,updates = lesson_job(job)
         elif job.kind=='render':
             result,updates = render_job(job)
+        elif job.kind=='live_compile':
+            from .live import compile_job
+            result,updates = compile_job(job)
+        elif job.kind=='live_generate':
+            from .live import generate_job
+            result,updates = generate_job(job)
+        elif job.kind=='live_export':
+            from .live_export import export_job
+            result,updates = export_job(job)
         else:
             raise ValueError('Unknown job kind.')
         with transaction.atomic():

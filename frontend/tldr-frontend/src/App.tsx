@@ -18,6 +18,7 @@ import { LessonStudio } from './components/LessonStudio'
 import { SourceWorkspace } from './components/SourceWorkspace'
 import { StudyTools } from './components/StudyTools'
 import { ConfirmDialog } from './components/ConfirmDialog'
+import { LiveStudyWorkspace } from './study/LiveStudyWorkspace'
 import { api, loadCourseBundle } from './lib/api'
 import { bundleForDemoCourse, demoCourses, demoStatus } from './data/demo'
 import type { CitationTarget, Course, CourseBundle, Job, Region, ServiceStatus, VideoContext } from './types'
@@ -141,7 +142,7 @@ function CourseWorkspace({ course, status, demo, onStatusChange, onNotice, onCou
   const [loading, setLoading] = useState(!demo)
   const [error, setError] = useState<string | undefined>()
   const initialLessonView = String(course.id) === initialCourse && initialRevision !== undefined
-  const [tab, setTab] = useState<'sources' | 'lessons' | 'study'>(initialLessonView ? 'lessons' : 'sources')
+  const [tab, setTab] = useState<'sources' | 'lessons' | 'study' | 'reader'>(new URLSearchParams(window.location.search).get('reader') === '1' && !demo ? 'reader' : initialLessonView ? 'lessons' : 'sources')
   const [showJobs, setShowJobs] = useState(false)
   const [selectedRegionIds, setSelectedRegionIds] = useState<Region['id'][]>([])
   const [citationTarget, setCitationTarget] = useState<CitationTarget | undefined>()
@@ -180,7 +181,7 @@ function CourseWorkspace({ course, status, demo, onStatusChange, onNotice, onCou
     const revisionId = completed?.result?.revision_id
     if (typeof revisionId === 'string' || typeof revisionId === 'number') {
       setFocusRevisionId(revisionId)
-      setTab('lessons')
+      setTab(completed?.kind === 'live_compile' || completed?.kind === 'live_export' ? 'reader' : 'lessons')
     }
     bundleRef.current = next
     setBundle(next)
@@ -239,6 +240,7 @@ function CourseWorkspace({ course, status, demo, onStatusChange, onNotice, onCou
       <nav className="workspace-nav" aria-label="Course workspace sections">
         <div>
           <button className={tab === 'sources' ? 'workspace-tab active' : 'workspace-tab'} type="button" aria-current={tab === 'sources' ? 'page' : undefined} onClick={() => setTab('sources')}><IconFileText size={18} aria-hidden="true" /> Sources</button>
+          {!demo && <button className={tab === 'reader' ? 'workspace-tab active' : 'workspace-tab'} type="button" aria-current={tab === 'reader' ? 'page' : undefined} onClick={() => setTab('reader')}><IconBook2 size={18} aria-hidden="true" /> Study reader</button>}
           <button className={tab === 'lessons' ? 'workspace-tab active' : 'workspace-tab'} type="button" aria-current={tab === 'lessons' ? 'page' : undefined} onClick={() => setTab('lessons')}><IconSchool size={18} aria-hidden="true" /> Lessons</button>
           <button className={tab === 'study' ? 'workspace-tab active' : 'workspace-tab'} type="button" aria-current={tab === 'study' ? 'page' : undefined} onClick={() => setTab('study')}><IconBooks size={18} aria-hidden="true" /> Study tools</button>
         </div>
@@ -252,7 +254,8 @@ function CourseWorkspace({ course, status, demo, onStatusChange, onNotice, onCou
       <div className="workspace-body">
         <div className="primary-pane">
           {tab === 'sources' && <SourceWorkspace courseId={course.id} sources={bundle.sources} demo={demo} citationTarget={citationTarget} selectedRegionIds={selectedRegionIds} onToggleRegion={toggleRegion} onSourcesChange={(sources) => updateBundle((value) => ({ ...value, sources }))} onRefresh={() => void refreshBundle()} onNotice={onNotice} />}
-          {tab === 'lessons' && <LessonStudio courseId={course.id} lessons={bundle.lessons} sources={bundle.sources} demo={demo} availableRefs={availableRefs} focusRevisionId={focusRevisionId} onRefresh={() => void refreshBundle()} onLessonsChange={(lessons) => updateBundle((value) => ({ ...value, lessons }))} onJobCreated={addJob} onVideoContext={(context) => { setVideoContext(context); onNotice('Lesson moment attached to the course chat.') }} onNotice={onNotice} />}
+          {!demo && <div hidden={tab !== 'reader'}><LiveStudyWorkspace courseId={Number(course.id)} active={tab === 'reader'} onNotice={onNotice} onJobCreated={addJob} onContext={(context) => { setVideoContext({ ...context, label: `Live lesson at ${context.time_seconds.toFixed(1)}s` }); onNotice('Displayed model and lesson moment attached to the tutor.') }} /></div>}
+          {tab === 'lessons' && <LessonStudio courseId={course.id} lessons={bundle.lessons.map((lesson) => ({ ...lesson, revisions: lesson.revisions.filter((revision) => revision.format !== 'live_scene_v1') })).filter((lesson) => lesson.revisions.length > 0 || !bundle.lessons.find((original) => original.id === lesson.id)?.revisions.length)} sources={bundle.sources} demo={demo} availableRefs={availableRefs} focusRevisionId={focusRevisionId} onRefresh={() => void refreshBundle()} onLessonsChange={() => void refreshBundle()} onJobCreated={addJob} onVideoContext={(context) => { setVideoContext(context); onNotice('Lesson moment attached to the course chat.') }} onNotice={onNotice} />}
           {tab === 'study' && <StudyTools courseId={course.id} items={bundle.studyItems} demo={demo} onItemsChange={(studyItems) => updateBundle((value) => ({ ...value, studyItems }))} onNotice={onNotice} />}
         </div>
         <ChatPanel courseId={course.id} courseName={course.name} conversations={bundle.conversations} jobs={bundle.jobs} demo={demo} generationEnabled={status?.generation_enabled} selectedRegionIds={selectedRegionIds} videoContext={videoContext} onClearVideoContext={() => setVideoContext(undefined)} onConversationsChange={(conversations) => updateBundle((value) => ({ ...value, conversations }))} onJobCreated={addJob} onCitation={(target) => { setCitationTarget(target); setTab('sources') }} onNotice={onNotice} />

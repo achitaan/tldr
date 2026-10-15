@@ -163,6 +163,7 @@ export function ChatPanel({
         content: draft.trim(),
         region_ids: selectedRegionIds,
         context: videoContext ? {
+          ...(videoContext.version === 1 ? { version: 1, overrides: videoContext.overrides ?? {}, ...(videoContext.exploration_segment_id ? { exploration_segment_id: videoContext.exploration_segment_id } : {}), ...(videoContext.practice_id ? { practice_id: videoContext.practice_id } : {}) } : {}),
           revision_id: videoContext.revision_id,
           scene_id: videoContext.scene_id,
           time_seconds: videoContext.time_seconds,

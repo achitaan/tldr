@@ -69,12 +69,17 @@ def target_minutes(data):
 
 def validated_context(data,course):
     context = data.get('context',{})
+    if isinstance(context, dict) and context.get('version') == 1:
+        from .live import validate_live_context
+        return validate_live_context(data, course)
     if not isinstance(context,dict) or len(json.dumps(context))>6000:
         raise serializers.ValidationError('Invalid lesson context.')
     if not context: return {}
     allowed = {'revision_id','scene_id','time_seconds','object_ids'}
     if set(context)-allowed: raise serializers.ValidationError('Unknown context field.')
     revision = get_object_or_404(Revision,pk=integer(context.get('revision_id'),'revision_id'),lesson__course=course)
+    if revision.format != 'legacy_manim':
+        raise serializers.ValidationError('Live lesson context requires version 1.')
     scene_id = context.get('scene_id')
     scene = next((s for ch in revision.spec.get('chapters',[]) for s in ch.get('scenes',[]) if s.get('id')==scene_id),None)
     if not scene: raise serializers.ValidationError('Scene does not belong to this lesson revision.')
@@ -122,6 +127,10 @@ def remove_lesson_files(lesson):
     for revision in lesson.revisions.all():
         root=(settings.MEDIA_ROOT/'renders'/str(revision.id)).resolve()
         if root.is_relative_to(settings.MEDIA_ROOT.resolve()): shutil.rmtree(root,ignore_errors=True)
+        exports=(settings.MEDIA_ROOT/'live_exports'/str(revision.id)).resolve()
+        if exports.is_relative_to((settings.MEDIA_ROOT/'live_exports').resolve()): shutil.rmtree(exports,ignore_errors=True)
+    live=(settings.MEDIA_ROOT/'live'/str(lesson.id)).resolve()
+    if live.is_relative_to((settings.MEDIA_ROOT/'live').resolve()): shutil.rmtree(live,ignore_errors=True)
 
 def remove_course(course):
     await_idle(course.jobs.all())
@@ -130,6 +139,8 @@ def remove_course(course):
     import shutil
     cache=(settings.DATA_ROOT/'render_cache'/str(course.id)).resolve()
     if cache.is_relative_to(settings.DATA_ROOT.resolve()): shutil.rmtree(cache,ignore_errors=True)
+    speech=(settings.DATA_ROOT/'live_speech_cache'/str(course.id)).resolve()
+    if speech.is_relative_to((settings.DATA_ROOT/'live_speech_cache').resolve()): shutil.rmtree(speech,ignore_errors=True)
     course.delete()
 
 class ScopedViewSet(viewsets.ModelViewSet):
@@ -166,6 +177,8 @@ class CourseViewSet(viewsets.ModelViewSet):
             if isinstance(revision_id,bool) or not isinstance(revision_id,int) or revision_id<=0:
                 raise serializers.ValidationError({'revision_id':'A positive integer is required.'})
             revision=get_object_or_404(Revision,pk=revision_id,lesson__course=course)
+            if revision.format != 'legacy_manim':
+                raise serializers.ValidationError('Use live-validate for versioned live lesson definitions.')
             spec=revision.spec
             plan=revision.teaching_plan
             manifest=RevisionSerializer().get_manifest(revision)
@@ -196,12 +209,40 @@ class CourseViewSet(viewsets.ModelViewSet):
         output=tempfile.SpooledTemporaryFile(max_size=5*1024*1024)
         with zipfile.ZipFile(output,'w',zipfile.ZIP_DEFLATED) as archive:
             archive.writestr('course.json',json.dumps(data,ensure_ascii=False,indent=2))
+            from .content_models import ContentRevision
+            from .content import serialize_revision
+            from .live_models import LiveDraft, PlaybackSession, PracticeAttempt
+            from .preservation_models import SourceExtractionVersion, PageExtractionProvenance
+            archive.writestr('source-lineage.json', json.dumps({
+                'versions': list(SourceExtractionVersion.objects.filter(source__course=course).values()),
+                'pages': list(PageExtractionProvenance.objects.filter(page__source__course=course).values()),
+            }, ensure_ascii=False, indent=2, default=str))
+            archive.writestr('structured-content.json', json.dumps([
+                serialize_revision(record) for record in ContentRevision.objects.filter(source__course=course).select_related('source')
+            ], ensure_ascii=False, indent=2, default=str))
+            archive.writestr('live-study-state.json', json.dumps({
+                'drafts': list(LiveDraft.objects.filter(lesson__course=course).values()),
+                'sessions': list(PlaybackSession.objects.filter(revision__lesson__course=course).values()),
+                'attempts': list(PracticeAttempt.objects.filter(revision__lesson__course=course).values()),
+            }, ensure_ascii=False, indent=2, default=str))
             for source in course.sources.all():
                 if source.original: archive.write(source.original.path,'originals/'+str(source.id)+'/'+Path(source.original.name).name)
                 for page in source.pages.all():
                     if page.image: archive.write(page.image.path,'pages/'+str(page.id)+'.png')
             for lesson in course.lessons.all():
                 for revision in lesson.revisions.all():
+                    if revision.format == 'live_scene_v1':
+                        for relative in revision.live_manifest.get('asset_hashes', {}):
+                            artifact=(settings.MEDIA_ROOT/relative).resolve()
+                            if artifact.is_relative_to(settings.MEDIA_ROOT.resolve()) and artifact.is_file():
+                                archive.write(artifact, f'lessons/{lesson.id}/{revision.number}/bundle/'+Path(relative).name)
+                        export_job=lesson.jobs.filter(kind='live_export',status='complete',payload__revision_id=revision.id).order_by('-id').first()
+                        if export_job:
+                            export_url=export_job.result.get('video_url','')
+                            if export_url.startswith('/media/'):
+                                exported=(settings.MEDIA_ROOT/export_url[7:]).resolve()
+                                if exported.is_relative_to(settings.MEDIA_ROOT.resolve()) and exported.is_file():
+                                    archive.write(exported,f'lessons/{lesson.id}/{revision.number}/lesson.mp4')
                     for field in ('video','captions','transcript','poster'):
                         asset=getattr(revision,field)
                         if asset and Path(asset.path).is_file(): archive.write(asset.path,f'lessons/{lesson.id}/{revision.number}/'+Path(asset.name).name)
@@ -402,6 +443,8 @@ class LessonViewSet(ScopedViewSet):
     def render(self,request,pk=None):
         lesson=self.get_object()
         revision=get_object_or_404(Revision,pk=integer(request.data.get('revision_id'),'revision_id'),lesson=lesson)
+        if revision.format != 'legacy_manim':
+            raise serializers.ValidationError('Use live-revisions export for a live lesson.')
         existing=lesson.jobs.filter(kind='render',status__in=['queued','running'],payload__revision_id=revision.id).first()
         job=existing or Job.objects.create(course=lesson.course,lesson=lesson,kind='render',payload={'revision_id':revision.id})
         return Response({'job':JobSerializer(job).data},status=202)

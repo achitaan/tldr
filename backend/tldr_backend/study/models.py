@@ -67,7 +67,10 @@ class Lesson(models.Model):
 class Revision(models.Model):
     lesson = models.ForeignKey(Lesson, on_delete=models.CASCADE, related_name='revisions')
     number = models.PositiveIntegerField()
-    spec = models.JSONField()
+    format = models.CharField(max_length=24, default='legacy_manim')
+    spec = models.JSONField(null=True, blank=True)
+    live_definition = models.JSONField(null=True, blank=True, default=None)
+    live_manifest = models.JSONField(null=True, blank=True, default=None)
     citations = models.JSONField(default=list)
     teaching_plan = models.JSONField(null=True, blank=True, default=None)
     video = models.FileField(blank=True)
@@ -77,7 +80,13 @@ class Revision(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     class Meta:
         ordering = ['number']
-        constraints = [models.UniqueConstraint(fields=['lesson', 'number'], name='unique_lesson_revision')]
+        constraints = [
+            models.UniqueConstraint(fields=['lesson', 'number'], name='unique_lesson_revision'),
+            models.CheckConstraint(condition=(
+                models.Q(format='legacy_manim', spec__isnull=False, live_definition__isnull=True, live_manifest__isnull=True)
+                | models.Q(format='live_scene_v1', spec__isnull=True, live_definition__isnull=False, live_manifest__isnull=False)
+            ), name='revision_format_payload'),
+        ]
 
 class Job(models.Model):
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='jobs')
@@ -108,3 +117,8 @@ class StudyItem(models.Model):
 class RuntimeState(models.Model):
     key = models.CharField(max_length=64, primary_key=True)
     value = models.JSONField(default=dict)
+
+# Models are split by feature; Django discovers them through this module.
+from .content_models import ContentRevision, ContentSearchProjection  # noqa: E402,F401
+from .live_models import LiveDraft, PlaybackSession, PracticeAttempt  # noqa: E402,F401
+from .preservation_models import SourceExtractionVersion, PageExtractionProvenance  # noqa: E402,F401

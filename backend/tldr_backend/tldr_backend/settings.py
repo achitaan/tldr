@@ -27,3 +27,5 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = 'DENY'
 LOCAL_ORIGINS = {'http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:8000', 'http://127.0.0.1:8000', 'http://localhost:4173', 'http://127.0.0.1:4173'}
 LOCAL_ORIGINS.update({'http://localhost:8765','http://127.0.0.1:8765'})
+# The isolated live-study worktree uses these fixed loopback ports.
+LOCAL_ORIGINS.update({'http://localhost:5174','http://127.0.0.1:5174','http://localhost:8766','http://127.0.0.1:8766'})

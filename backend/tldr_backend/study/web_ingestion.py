@@ -378,28 +378,30 @@ def split_article(text, target=12000):
 
 
 def ingest_web(source, cancelled):
-    from django.core.files.base import ContentFile
     from django.utils import timezone
-    from .ingestion import make_page, clear_pages
+    from .ingestion import commit_extraction
     body, html, final_url = fetch_html(source.source_url, cancelled)
     text, title, main_found = extract_article(html, final_url)
     chunks = split_article(text)
     if cancelled():
         raise InterruptedError('Cancelled.')
-    if source.original:
-        source.original.delete(save=False)
-    source.original.save('webpage.html', ContentFile(body), save=False)
-    source.digest = hashlib.sha256(body).hexdigest()
-    source.fetched_url, source.fetched_at = final_url, timezone.now()
-    if title and source.title == source.source_url[:240]:
-        source.title = title
-    source.extraction_notes = NOTES + ('' if main_found else ' No main article landmark was found; surrounding page text may be included.')
-    source.save()
-    clear_pages(source)
-    attribution = f'Source: {source.title}\nURL: {final_url}\nFetched: {source.fetched_at.isoformat()}\n\n'
+    fetched_at = timezone.now()
+    resolved_title = title if title and source.title == source.source_url[:240] else source.title
+    notes = NOTES + ('' if main_found else ' No main article landmark was found; surrounding page text may be included.')
+    attribution = f'Source: {resolved_title}\nURL: {final_url}\nFetched: {fetched_at.isoformat()}\n\n'
+    pages = []
     for number, chunk in enumerate(chunks, 1):
         if cancelled():
             raise InterruptedError('Cancelled.')
-        make_page(source, number, attribution + chunk)
-    source.status, source.error = 'ready', ''
-    source.save(update_fields=['status', 'error'])
+        pages.append({'number':number,'text':attribution+chunk,'provenance':'web_text'})
+    return commit_extraction(
+        source,
+        input_digest=hashlib.sha256(body).hexdigest(),
+        pages=pages,
+        extractor_version='web-v2',
+        original_bytes=body,
+        original_name='webpage.html',
+        updates={'title':resolved_title,'fetched_url':final_url,'fetched_at':fetched_at,
+                 'extraction_notes':notes},
+        cancelled=cancelled,
+    )

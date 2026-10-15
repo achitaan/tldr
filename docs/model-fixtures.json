@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "cases": [
+    {"name":"illustrative timing","kind":"timing_interval","inputs":{"edge_ps":10000,"setup_ps":2000,"hold_ps":1000,"valid_from_ps":6000,"valid_until_ps":12000},"expected":{"required_start_ps":8000,"required_end_ps":11000,"setup_margin_ps":2000,"hold_margin_ps":1000,"passes":true}},
+    {"name":"both equality boundaries","kind":"timing_interval","inputs":{"edge_ps":10000,"setup_ps":2000,"hold_ps":1000,"valid_from_ps":8000,"valid_until_ps":11000},"expected":{"setup_margin_ps":0,"hold_margin_ps":0,"passes":true}},
+    {"name":"one tick setup violation","kind":"timing_interval","inputs":{"edge_ps":10000,"setup_ps":2000,"hold_ps":1000,"valid_from_ps":8001,"valid_until_ps":11000},"expected":{"setup_margin_ps":-1,"hold_margin_ps":0,"passes":false}},
+    {"name":"one tick hold violation","kind":"timing_interval","inputs":{"edge_ps":10000,"setup_ps":2000,"hold_ps":1000,"valid_from_ps":8000,"valid_until_ps":10999},"expected":{"setup_margin_ps":0,"hold_margin_ps":-1,"passes":false}},
+    {"name":"zero width interval","kind":"timing_interval","inputs":{"edge_ps":0,"setup_ps":0,"hold_ps":0,"valid_from_ps":0,"valid_until_ps":0},"expected":{"required_start_ps":0,"required_end_ps":0,"passes":true}},
+    {"name":"large bounded timing","kind":"timing_interval","inputs":{"edge_ps":1000000000,"setup_ps":0,"hold_ps":1000000000,"valid_from_ps":1000000000,"valid_until_ps":1000000000},"expected":{"required_end_ps":2000000000,"hold_margin_ps":-1000000000,"passes":false}},
+    {"name":"fractional picoseconds rejected","kind":"timing_interval","inputs":{"edge_ps":10000.1,"setup_ps":2000,"hold_ps":1000,"valid_from_ps":6000,"valid_until_ps":12000},"invalid":true},
+    {"name":"reversed interval rejected","kind":"timing_interval","inputs":{"edge_ps":10000,"setup_ps":2000,"hold_ps":1000,"valid_from_ps":12000,"valid_until_ps":6000},"invalid":true},
+    {"name":"negative required time rejected","kind":"timing_interval","inputs":{"edge_ps":1,"setup_ps":2,"hold_ps":0,"valid_from_ps":0,"valid_until_ps":3},"invalid":true},
+    {"name":"source quadratic example","kind":"quadratic_derivative","inputs":{"a":2,"b":-16,"c":35,"x":3,"h":0.5},"expected":{"value":5,"next_value":3.5,"secant":-3,"derivative":-4}},
+    {"name":"negative step","kind":"quadratic_derivative","inputs":{"a":2,"b":-16,"c":35,"x":3,"h":-0.5},"expected":{"value":5,"next_value":7.5,"secant":-5,"derivative":-4}},
+    {"name":"constant function","kind":"quadratic_derivative","inputs":{"a":0,"b":0,"c":7,"x":0,"h":0.000001},"expected":{"value":7,"next_value":7,"secant":0,"derivative":0}},
+    {"name":"zero step rejected","kind":"quadratic_derivative","inputs":{"a":2,"b":-16,"c":35,"x":3,"h":0},"invalid":true},
+    {"name":"subminimum step rejected","kind":"quadratic_derivative","inputs":{"a":2,"b":-16,"c":35,"x":3,"h":0.0000001},"invalid":true},
+    {"name":"out of domain rejected","kind":"quadratic_derivative","inputs":{"a":1001,"b":0,"c":0,"x":0,"h":1},"invalid":true}
+  ]
+}

@@ -22,24 +22,35 @@ class RegionSerializer(serializers.ModelSerializer):
 
 class PageSerializer(serializers.ModelSerializer):
     image_url = serializers.SerializerMethodField()
+    extraction_provenance = serializers.SerializerMethodField()
     regions = RegionSerializer(many=True, read_only=True)
     text = serializers.CharField(max_length=100000, allow_blank=True)
     class Meta:
         model = Page
-        fields = ['id','source','number','text','original_text','corrected','image_url','width','height','regions']
+        fields = ['id','source','number','text','original_text','corrected','image_url','width','height','regions','extraction_provenance']
         read_only_fields = ['source','number','original_text','corrected','width','height']
     def get_image_url(self,obj):
         return obj.image.url if obj.image else None
+    def get_extraction_provenance(self,obj):
+        metadata=getattr(obj,'extraction_metadata',None)
+        return {'method':metadata.method,'source_digest':metadata.source_digest} if metadata else {'method':'unknown','source_digest':''}
 
 class SourceSerializer(serializers.ModelSerializer):
     pages = PageSerializer(many=True, read_only=True)
     original_url = serializers.SerializerMethodField()
+    extraction_lineage = serializers.SerializerMethodField()
     class Meta:
         model = Source
-        fields = ['id','course','title','kind','status','error','original_url','created_at','pages','source_url','fetched_url','fetched_at','digest','extraction_notes']
+        fields = ['id','course','title','kind','status','error','original_url','created_at','pages','source_url','fetched_url','fetched_at','digest','extraction_notes','extraction_lineage']
         read_only_fields = ['kind','status','error']
     def get_original_url(self,obj):
         return obj.original.url if obj.original else None
+    def get_extraction_lineage(self,obj):
+        version=getattr(obj,'extraction_version',None)
+        return ({'lineage':str(version.lineage),'version':version.number,
+                 'predecessor_source_id':version.predecessor_id,
+                 'extractor_version':version.extractor_version}
+                if version else {'lineage':None,'version':1,'predecessor_source_id':None,'extractor_version':'legacy'})
 
 class ConversationSerializer(serializers.ModelSerializer):
     class Meta:
@@ -63,8 +74,10 @@ class RevisionSerializer(serializers.ModelSerializer):
     poster_url = serializers.SerializerMethodField()
     class Meta:
         model = Revision
-        fields = ['id','lesson','number','spec','citations','teaching_plan','manifest','video_url','captions_url','transcript_url','poster_url','created_at']
+        fields = ['id','lesson','number','format','spec','live_definition','live_manifest','citations','teaching_plan','manifest','video_url','captions_url','transcript_url','poster_url','created_at']
     def get_manifest(self,obj):
+        if obj.format == 'live_scene_v1':
+            return obj.live_manifest
         job = obj.lesson.jobs.filter(kind='render',status='complete',payload__revision_id=obj.id).order_by('-id').first()
         return job.result.get('manifest') if job else None
     def get_video_url(self,obj): return obj.video.url if obj.video else None

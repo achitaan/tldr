@@ -18,7 +18,7 @@ class LocalOnlyMiddleware:
             response['Access-Control-Allow-Origin'] = origin
             response['Vary'] = 'Origin'
             response['Access-Control-Allow-Headers'] = 'Content-Type'
-            response['Access-Control-Allow-Methods'] = 'GET, POST, PATCH, DELETE, OPTIONS'
+            response['Access-Control-Allow-Methods'] = 'GET, POST, PUT, PATCH, DELETE, OPTIONS'
         response['X-Content-Type-Options'] = 'nosniff'
         response['Cache-Control'] = 'no-store'
         return response
