@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { MathText } from '../components/MathText'
 import { studyApi } from './api'
-import type { LiveDefinition, LiveDraft, StudyJob, ValidationResult } from './types'
+import { EvidenceReviewPanel } from './EvidenceReviewPanel'
+import type { EvidenceEnvelope, LiveDefinition, LiveDraft, SourceSummary, StudyJob, ValidationResult } from './types'
 
 function emptyLiveDefinition(title = 'Worked example'): LiveDefinition {
   return {
@@ -22,17 +23,26 @@ type Props = {
   lessonId: number
   lessonTitle: string
   draft: LiveDraft | null
+  sources: SourceSummary[]
   onDraft: (draft: LiveDraft) => void
   onJobCreated: (job: StudyJob) => void
   onNotice: (text: string) => void
 }
 
-export function ScriptEditor({ lessonId, lessonTitle, draft, onDraft, onJobCreated, onNotice }: Props) {
+export function ScriptEditor({ lessonId, lessonTitle, draft, sources, onDraft, onJobCreated, onNotice }: Props) {
   const [source, setSource] = useState(() => JSON.stringify(draft?.definition ?? emptyLiveDefinition(lessonTitle), null, 2))
   const [parseError, setParseError] = useState<string>()
   const [validation, setValidation] = useState<ValidationResult>()
   const [busy, setBusy] = useState<'save' | 'validate' | 'compile'>()
+  const [evidenceGate, setEvidenceGate] = useState<{ lessonId: number; draftVersion: number; publication: EvidenceEnvelope['publication'] }>()
   const errorRef = useRef<HTMLDivElement>(null)
+
+  const savedSource = useMemo(() => JSON.stringify(draft?.definition ?? emptyLiveDefinition(lessonTitle), null, 2), [draft?.definition, lessonTitle])
+  const hasUnsavedChanges = source !== savedSource
+  const handlePublicationChange = useCallback((next: EvidenceEnvelope['publication'] | undefined) => {
+    setEvidenceGate(next && draft ? { lessonId, draftVersion: draft.version, publication: next } : undefined)
+  }, [draft, lessonId])
+  const publication = evidenceGate?.lessonId === lessonId && evidenceGate.draftVersion === draft?.version ? evidenceGate.publication : undefined
 
   useEffect(() => {
     setSource(JSON.stringify(draft?.definition ?? emptyLiveDefinition(lessonTitle), null, 2))
@@ -66,6 +76,7 @@ export function ScriptEditor({ lessonId, lessonTitle, draft, onDraft, onJobCreat
     setBusy('save')
     try {
       const next = await studyApi.saveLiveDraft(lessonId, { base_version: draft?.version ?? null, definition })
+      setEvidenceGate(undefined)
       onDraft(next)
       onNotice(`Draft version ${next.version} saved.`)
     } catch (error) {
@@ -96,6 +107,14 @@ export function ScriptEditor({ lessonId, lessonTitle, draft, onDraft, onJobCreat
       onNotice('Save the script before compiling it.')
       return
     }
+    if (hasUnsavedChanges) {
+      onNotice('Save this exact script before compiling it.')
+      return
+    }
+    if (!publication?.allowed) {
+      onNotice(publication?.reason || 'Compilation is blocked until evidence checks and human review approve this saved draft.')
+      return
+    }
     setBusy('compile')
     try {
       const { job } = await studyApi.compileLive(lessonId, draft.version)
@@ -108,7 +127,7 @@ export function ScriptEditor({ lessonId, lessonTitle, draft, onDraft, onJobCreat
     }
   }
 
-  const markReviewed = () => {
+  const acknowledgeScript = () => {
     const definition = requireDefinition()
     if (!definition) return
     const reviewed: LiveDefinition = {
@@ -118,7 +137,7 @@ export function ScriptEditor({ lessonId, lessonTitle, draft, onDraft, onJobCreat
     }
     setSource(JSON.stringify(reviewed, null, 2))
     setValidation(undefined)
-    onNotice('Claims and segments marked reviewed. Save once more to record this explicit approval.')
+    onNotice('Script wording acknowledged. This does not approve its evidence; save, check evidence, and record a separate human evidence decision.')
   }
 
   const preview = parsed instanceof Error ? undefined : parsed
@@ -128,9 +147,9 @@ export function ScriptEditor({ lessonId, lessonTitle, draft, onDraft, onJobCreat
         <div><span className="study-eyebrow">Editable source</span><h2 id="live-script-heading">Narrated lesson script</h2><p>The complete versioned definition is editable. Compilation creates a revision only after server validation succeeds.</p></div>
         <div className="study-actions">
           <button type="button" className="study-button" disabled={Boolean(busy)} onClick={() => void validate()}>{busy === 'validate' ? 'Validating…' : 'Validate'}</button>
-          <button type="button" className="study-button" disabled={Boolean(busy) || parsed instanceof Error} onClick={markReviewed}>Mark reviewed</button>
+          <button type="button" className="study-button" disabled={Boolean(busy) || parsed instanceof Error} onClick={acknowledgeScript}>Acknowledge script wording</button>
           <button type="button" className="study-button" disabled={Boolean(busy)} onClick={() => void save()}>{busy === 'save' ? 'Saving…' : `Save${draft ? ` v${draft.version + 1}` : ' draft'}`}</button>
-          <button type="button" className="study-button primary" disabled={Boolean(busy) || !draft} onClick={() => void compile()}>{busy === 'compile' ? 'Queuing…' : 'Compile lesson'}</button>
+          <button type="button" className="study-button primary" disabled={Boolean(busy) || !draft || hasUnsavedChanges || !publication?.allowed} title={hasUnsavedChanges ? 'Save this exact script first.' : publication?.allowed ? undefined : publication?.reason ?? 'Evidence review is required.'} onClick={() => void compile()}>{busy === 'compile' ? 'Queuing…' : 'Compile lesson'}</button>
         </div>
       </header>
       {(parseError || (validation && !validation.valid)) && (
@@ -152,6 +171,7 @@ export function ScriptEditor({ lessonId, lessonTitle, draft, onDraft, onJobCreat
           {preview && preview.segments.length > 4 && <p className="study-muted">And {preview.segments.length - 4} more segments.</p>}
         </aside>
       </div>
+      <EvidenceReviewPanel lessonId={lessonId} draft={draft} sources={sources} onPublicationChange={handlePublicationChange} onNotice={onNotice} />
     </section>
   )
 }

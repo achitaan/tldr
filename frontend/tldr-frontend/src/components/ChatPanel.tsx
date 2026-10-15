@@ -271,6 +271,7 @@ function CourseChatPanel(props: Props) {
             <div className="message-meta"><span>{message.role === 'assistant' ? 'Tutor' : 'You'}</span>{message.curated && <small>Curated example</small>}{message.status === 'pending' && <small>{savingOnly ? 'Saved; waiting for AI availability' : 'Waiting for validated citations'}</small>}{message.status === 'error' && <small>Could not complete</small>}</div>
             <p><MathText text={message.content} /></p>
             {message.citations.length > 0 && <CitationList citations={message.citations} onCitation={onCitation} />}
+              {message.role === 'assistant' && message.status === 'complete' && !message.curated && message.citations.length > 0 && <AnswerReviewStatus messageId={message.id} jobs={props.jobs} />}
           </article>)}
           {sending && <div className="assistant-working" role="status"><IconSparkles size={17} aria-hidden="true" /><span>{savingOnly ? 'Saving your question and selected context' : 'Checking the answer against your sources'}</span></div>}
           {(session.error || session.loadError) && <div className="chat-error" role="alert"><p>{session.error || session.loadError}</p>{session.loadError && <button className="button" type="button" onClick={() => void refresh(session.key, true)}>Retry loading</button>}</div>}
@@ -289,4 +290,18 @@ function CourseChatPanel(props: Props) {
 
 function CitationList({ citations, onCitation }: { citations: Citation[]; onCitation: (target: CitationTarget) => void }) {
   return <ol className="citations" aria-label="Answer citations">{citations.map((citation, index) => <li key={`${citation.page_id}-${citation.region_id ?? index}`}><button type="button" onClick={() => onCitation({ sourceId: citation.source_id, pageId: citation.page_id, regionId: citation.region_id })}><span>[{index + 1}] {citation.source_title}, p. {citation.page_number}{citation.visual ? ' (visual evidence)' : ''}</span>{citation.quote && <q><MathText text={citation.quote} /></q>}</button></li>)}</ol>
+}
+
+function AnswerReviewStatus({ messageId, jobs }: { messageId: Message['id']; jobs: Job[] }) {
+  const result = jobs.find((job) => job.kind === 'chat' && job.status === 'complete' && job.result?.message_id === messageId)?.result
+  const review = result?.evidence_review
+  const packet = review && typeof review === 'object' && 'review_package' in review ? review.review_package : undefined
+  const download = () => {
+    if (!packet) return
+    const url = URL.createObjectURL(new Blob([JSON.stringify(packet, null, 2)], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url; link.download = `answer-${messageId}-review.json`; link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+  return <div className="answer-review-status"><small>Independent factual review is pending.</small>{packet ? <button type="button" className="button compact" onClick={download}>Download local review package</button> : null}</div>
 }

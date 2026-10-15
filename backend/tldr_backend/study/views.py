@@ -225,6 +225,12 @@ class CourseViewSet(viewsets.ModelViewSet):
                 'sessions': list(PlaybackSession.objects.filter(revision__lesson__course=course).values()),
                 'attempts': list(PracticeAttempt.objects.filter(revision__lesson__course=course).values()),
             }, ensure_ascii=False, indent=2, default=str))
+            from .evidence_models import EvidenceSnapshot, EvidenceReview
+            archive.writestr('evidence-review.json', json.dumps({
+                'snapshots': list(EvidenceSnapshot.objects.filter(lesson__course=course).values()),
+                'reviews': list(EvidenceReview.objects.filter(snapshot__lesson__course=course).values()),
+                'scientific_correctness_verified': False,
+            }, ensure_ascii=False, indent=2, default=str))
             for source in course.sources.all():
                 if source.original: archive.write(source.original.path,'originals/'+str(source.id)+'/'+Path(source.original.name).name)
                 for page in source.pages.all():

@@ -2,6 +2,20 @@
 
 Implementation: `codex/tldr-implementation`, based on `4a45ec20f2b3138e320650e104211a604c4d98df`. All application changes and generated examples are in the separate managed worktree. The original UI checkout was not edited. The implementation is preserved in local commit `6998df2`; the subsequent UI integration merges `55a5d75`. No push or publication was made.
 
+## Evidence workflow verification
+
+The subsequent accuracy layer passed **168 backend tests**, **67 frontend tests**, lint, production build, Django system checks and migration dry-run. A fresh independent reviewer passed 28 focused evidence/answer tests and found no blocking issue. Two minor report labels from that review were corrected. Additive migration 0010 was applied only to the backed-up isolated database.
+
+`node frontend/tldr-frontend/scripts/verify-evidence-browser.mjs` passed against the actual local API in Chrome: wrong 9 ns endpoint rejected against 8 ns, compilation/cache reuse blocked without approval, stale evidence saves rejected, guided source controls and unsaved script blocking, local package download with no external review requests or approvals, and desktop/mobile reports without horizontal overflow. The test restores the original pending map after exercising failures. Evidence: `artifacts/evidence-verification/results.json`, review-package JSON and report PNGs.
+
+`artifacts/evidence-verification/preservation.json` confirms all **14 published revision rows retained identical column values** across migration/preparation, and the real isolated database contains **zero human review records**. All 280 original/copied media hashes still match. Synthetic approvals in unit tests are test fixtures, not actual content reviews. The installer leaves new compilation pending a real human decision.
+
+An actual course ZIP download also passed all CRC checks and included the new `evidence-review.json` audit history, pending snapshots and zero human reviews. Evidence: `artifacts/evidence-verification/course-export.json`. The previous course ZIP and videos remain intact.
+
+The 19 evidence tests cover absent approval, provider self-approval rejection, immutable decisions, later rejection, stale and foreign identities, source/review changes before cache and during compilation, equality boundaries, wrong units, quadratic analytical results, minus/inequality changes, graph cycles/contradictions, prerequisite coverage, local package bounds, historical revision readability and installer behavior. Nine answer/prompt tests cover source changes before/during generation, course/region identity, package size, prompt hashes, no added provider calls and the labelled-report evaluator. These are provider-disabled or mocked checks; no semantic LLM accuracy measurement or real human approval was performed.
+
+Automatic approval review rejected adding an additional Gemini review call without explicit permission for its course-data payload. The implementation instead prepares local review packages and performs no additional external transmission. The optional automated semantic review remains pending that permission. See [EVIDENCE-REVIEW.md](EVIDENCE-REVIEW.md).
+
 ## UI integration verification
 
 After merging `55a5d75` (course outline, persistent chats, Video/Notes workspaces and theme), the full backend suite passed **140 tests**. Frontend tests passed **67 tests**, including the incoming UI tests and a regression for complete live context serialization. Lint and the production build passed. The existing nonblocking large-chunk warning remains.

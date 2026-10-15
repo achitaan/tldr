@@ -1,5 +1,5 @@
 import { request } from '../lib/api'
-import type { AttemptAction, AttemptResult, ContentDocument, ContentRevision, ExtractionProposal, LessonSummary, LiveDefinition, LiveDraft, LiveRevision, LiveSession, SourceSummary, StudyJob, ValidationResult } from './types'
+import type { AttemptAction, AttemptResult, ContentDocument, ContentRevision, EvidenceEnvelope, EvidenceMap, ExtractionProposal, LessonSummary, LiveDefinition, LiveDraft, LiveRevision, LiveSession, SemanticReviewPackageResponse, SourceSummary, StudyJob, ValidationResult } from './types'
 
 const API_ROOT = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '/api'
 
@@ -15,6 +15,10 @@ export const studyApi = {
   saveLiveDraft: (lessonId: number, body: { base_version: number | null; definition: LiveDefinition }) => request<LiveDraft>(`/lessons/${lessonId}/live-draft/`, { method: 'POST', body }),
   validateLive: (lessonId: number, definition: LiveDefinition) => request<ValidationResult>(`/lessons/${lessonId}/live-validate/`, { method: 'POST', body: { definition } }),
   compileLive: (lessonId: number, draftVersion: number) => request<{ job: StudyJob }>(`/lessons/${lessonId}/live-compile/`, { method: 'POST', body: { draft_version: draftVersion } }),
+  liveEvidence: (lessonId: number, signal?: AbortSignal) => request<EvidenceEnvelope>(`/lessons/${lessonId}/live-evidence/`, { signal }),
+  saveLiveEvidence: (lessonId: number, draftVersion: number, evidenceMap: EvidenceMap) => request<EvidenceEnvelope>(`/lessons/${lessonId}/live-evidence/`, { method: 'POST', body: { draft_version: draftVersion, evidence_map: evidenceMap } }),
+  reviewLiveEvidence: (lessonId: number, body: { draft_version: number; snapshot_id: number; definition_hash: string; decision: 'approve' | 'reject'; resolutions: Array<{ finding_id: string; rationale: string }>; note: string }) => request<EvidenceEnvelope>(`/lessons/${lessonId}/live-evidence/review/`, { method: 'POST', body }),
+  prepareSemanticReview: (lessonId: number, body: { draft_version: number; snapshot_id: number; definition_hash: string }) => request<SemanticReviewPackageResponse>(`/lessons/${lessonId}/live-evidence/semantic-review/`, { method: 'POST', body }),
   liveRevision: (revisionId: number, signal?: AbortSignal) => request<LiveRevision>(`/live-revisions/${revisionId}/`, { signal }),
   exportLive: (revisionId: number) => request<{ job: StudyJob }>(`/live-revisions/${revisionId}/export/`, { method: 'POST' }),
   liveSession: (revisionId: number, signal?: AbortSignal) => request<LiveSession>(`/live-revisions/${revisionId}/session/`, { signal }),

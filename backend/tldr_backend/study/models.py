@@ -122,3 +122,4 @@ class RuntimeState(models.Model):
 from .content_models import ContentRevision, ContentSearchProjection  # noqa: E402,F401
 from .live_models import LiveDraft, PlaybackSession, PracticeAttempt  # noqa: E402,F401
 from .preservation_models import SourceExtractionVersion, PageExtractionProvenance  # noqa: E402,F401
+from .evidence_models import EvidenceSnapshot, EvidenceReview  # noqa: E402,F401

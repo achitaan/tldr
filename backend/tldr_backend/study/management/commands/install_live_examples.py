@@ -71,10 +71,28 @@ def install_definition(course, definition):
         draft.definition = definition
         draft.version += 1
         draft.save()
-    existing = lesson.jobs.filter(kind='live_compile', status__in=['queued', 'running'], payload__draft_version=draft.version).first()
+    from study.evidence import create_snapshot, latest_snapshot, publication_gate, proposed_map
+    snapshot = latest_snapshot(lesson, draft)
+    if snapshot is None:
+        proposal = proposed_map(definition, course.id)
+        # This is an authored mapping proposal, not a performed human review.
+        # The user must inspect source support, prerequisites, derivations and prose.
+        snapshot = create_snapshot(lesson, draft, proposal)
+    result = {'course_id': course.id, 'lesson_id': lesson.id, 'draft_version': draft.version,
+              'snapshot_id': snapshot.pk, 'job_id': None, 'review_status': 'needs_human_review'}
+    historical = lesson.revisions.filter(format='live_scene_v1').order_by('-number').first()
+    result['historical_revision_id'] = historical.pk if historical else None
+    try:
+        identity = publication_gate(lesson, definition, draft.version)
+    except ValueError as exc:
+        result['publication_blocked_reason'] = str(exc)
+        return result
+    existing = lesson.jobs.filter(kind='live_compile', status__in=['queued', 'running'],
+                                  payload__draft_version=draft.version, payload__evidence=identity).first()
     job = existing or Job.objects.create(course=course, lesson=lesson, kind='live_compile',
-        payload={'draft_version': draft.version, 'definition': definition})
-    return {'course_id': course.id, 'lesson_id': lesson.id, 'draft_version': draft.version, 'job_id': job.id}
+        payload={'draft_version': draft.version, 'definition': definition, 'evidence': identity})
+    result.update(job_id=job.id, review_status='human_reviewed')
+    return result
 
 
 def timing_example(source):
@@ -167,7 +185,7 @@ def derivative_example(source):
 
 
 class Command(BaseCommand):
-    help = 'Install two source-bound authored examples and queue real local narration; no AI requests.'
+    help = 'Prepare two source-bound authored examples for explicit human evidence review; no AI requests.'
 
     def handle(self, *args, **options):
         source = Source.objects.filter(digest=ECE_DIGEST).select_related('course').first()

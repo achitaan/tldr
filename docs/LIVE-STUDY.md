@@ -35,7 +35,7 @@ Push-Location backend/tldr_backend
 Pop-Location
 ```
 
-The installer requires the supplied ECE224 PDF and derivative webpage. It identifies the PDF by digest and the calculus source by its existing title. It does not fabricate missing sources. Repeating installation reuses unchanged content and compiled bundles. Failed obsolete jobs remain visible as history.
+The installer requires the supplied ECE224 PDF and derivative webpage. It identifies the PDF by digest and the calculus source by its existing title. It does not fabricate missing sources. It now prepares pending evidence snapshots and returns `needs_human_review` with `job_id:null` until an actual person reviews them. Historical compiled examples remain playable. After review, compile through the Script editor and run the worker. Repeating installation reuses unchanged content; it never fabricates a human approval. Failed obsolete jobs remain visible as history.
 
 ## Use Notes and live lessons
 
@@ -47,7 +47,9 @@ The installer requires the supplied ECE224 PDF and derivative webpage. It identi
 
 **Practice:** the optional checkpoint masks designated visual answers, captions, and transcript until reveal or continuation. Hint, response, reveal, and skip actions persist. The server records reasoning without inferring mastery. Reveal displays the authored answer. A checkpoint does not retrigger on ordinary seek/replay in the same player session.
 
-**Tutor:** attaching a moment pauses playback and includes revision, canonical time, scene, selected object IDs, and actual permitted overrides. The server reconstructs model results and exact source identities, rejects foreign/stale references, and distinguishes original quotes from accepted transcriptions. Generation remains subject to the existing provider settings.
+**Tutor:** attaching a moment pauses playback and includes revision, canonical time, scene, selected object IDs, and actual permitted overrides. The server reconstructs model results and exact source identities, rejects foreign/stale references, and distinguishes original quotes from accepted transcriptions. Generation remains subject to the existing provider settings. New answers bind their source dependencies before generation and recheck them before persistence; matching citations are not semantic proof. Chat can download a local review package, with independent factual review explicitly pending.
+
+**Evidence review:** the Script editor connects claims to exact source blocks/equations, records assumptions and prerequisites, and runs typed numerical and equation-identity checks. A separate human decision must approve the current snapshot before any new compilation. Unsaved changes, stale sources, failed assertions or contradictions block publication. See [EVIDENCE-REVIEW.md](EVIDENCE-REVIEW.md) for the workflow, versioned prompts and limits. Review-package downloads are local only; no additional Gemini review call has been enabled.
 
 **Export:** use Export video and keep the worker running. Activity offers a download when complete. Build the frontend first. Headless Chrome captures fixed 1/30-second evaluator states with external resources blocked, then FFmpeg combines them with saved narration and captions. Practice waits and exploratory values are excluded.
 
@@ -91,7 +93,7 @@ The new generation endpoint proposes a reviewed-evidence plan, then a pending sc
 {"goal":"Explain interval containment","content_revision_ids":[1,2],"model_kind":"timing_interval"}
 ```
 
-The existing provider must already be configured and permitted. The job result contains a pending definition and coverage information. Review it in the Script editor, save and approve it explicitly, then compile through the same path as authored examples. The endpoint returns 503 while generation is unavailable. Provider-backed generation has an API entry point; the UI currently exposes local authoring and compilation.
+The existing provider must already be configured and permitted. The job result contains a pending definition, proposed evidence map, prompt/request hashes and coverage information. Review it in the Script editor, save its evidence snapshot and record an actual human decision, then compile through the same path as authored examples. The endpoint returns 503 while generation is unavailable. Provider-backed generation has an API entry point; the UI currently exposes local authoring and compilation.
 
 This release bounds generation to manually selected accepted evidence and two model families. Automatic broad-course prerequisite discovery, automatic reconciliation of textbook disagreements, more scene families, and long generated lessons remain future work. Mocked provider tests establish the contract; they do not establish generated teaching quality.
 

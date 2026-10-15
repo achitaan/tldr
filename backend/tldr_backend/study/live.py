@@ -460,12 +460,26 @@ def compile_job(job):
     from .jobs import cancelled
     lesson = Lesson.objects.get(pk=job.lesson_id, course_id=job.course_id)
     definition = validate_definition(job.payload['definition'], job.course_id)
+    from .evidence import publication_gate
+    if cancelled(job.id):
+        raise InterruptedError('Live compilation cancelled.')
+    bound = job.payload.get('evidence', {})
+    if not isinstance(bound, dict) or not bound.get('snapshot_id') or not bound.get('review_id'):
+        raise ValueError('Compilation requires queued evidence snapshot and review identities.')
+    identity = publication_gate(lesson, definition, job.payload['draft_version'], bound['snapshot_id'], bound['review_id'])
+    if identity != bound:
+        raise ValueError('Queued evidence identity changed.')
     voice = speech_settings()
-    digest = canonical_hash({'compiler': COMPILER_VERSION, 'definition': definition, 'speech': voice})
+    digest = canonical_hash({'compiler': COMPILER_VERSION, 'definition': definition, 'speech': voice, 'evidence': identity})
     # Full artifact checks, not existence alone. Source validation happens before reuse.
     for prior in lesson.revisions.filter(format='live_scene_v1'):
         if prior.live_manifest.get('definition_hash') == digest and verify_bundle(prior.live_manifest):
-            return {'revision_id': prior.id, 'cached': True}, {}
+            with transaction.atomic():
+                Lesson.objects.select_for_update().get(pk=lesson.pk)
+                if cancelled(job.id):
+                    raise InterruptedError('Live compilation cancelled.')
+                publication_gate(lesson, definition, job.payload['draft_version'], bound['snapshot_id'], bound['review_id'])
+                return {'revision_id': prior.id, 'cached': True}, {}
     cache = settings.DATA_ROOT / 'live_speech_cache' / str(job.course_id)
     bundle_root = settings.MEDIA_ROOT / 'live' / str(lesson.pk)
     bundle_root.mkdir(parents=True, exist_ok=True)
@@ -504,6 +518,7 @@ def compile_job(job):
                     'segments': timeline, 'practice': [practice | {'time_seconds': next(segment['start_seconds'] for segment in timeline if segment['id'] == practice['segment_id'])} for practice in definition['practice']],
                     'alignment': {'method': 'measured_pcm_segment_boundaries', 'sample_rate': 16000, 'word_alignment_verified': False, 'speech_settings': voice, 'segment_speech_hashes': speech_keys},
                     'review': {'script': 'accepted', 'source_blocks': 'accepted', 'claims': 'accepted', 'scientific_proof': 'not_established_by_compiler', 'human_listening': 'pending', 'visual_review': 'pending'}, 'asset_hashes': {}}
+        manifest['evidence'] = identity
         # Content-addressed installation, with an independent generation suffix on corruption.
         final = bundle_root / digest
         if final.exists():
@@ -519,6 +534,9 @@ def compile_job(job):
                 raise InterruptedError('Live compilation cancelled.')
             # Re-read dependencies after potentially lengthy audio work.
             validate_definition(definition, job.course_id)
+            current_identity = publication_gate(lesson, definition, job.payload['draft_version'], bound['snapshot_id'], bound['review_id'])
+            if current_identity != identity:
+                raise ValueError('Evidence approval changed during compilation.')
             for prior in lesson.revisions.filter(format='live_scene_v1'):
                 if prior.live_manifest.get('definition_hash') == digest and verify_bundle(prior.live_manifest):
                     return {'revision_id': prior.id, 'cached': True}, {}
@@ -611,6 +629,8 @@ def contextual_material(course_id, context):
                  'source_title': page.source.title, 'page_number': page.number, 'text': evidence_window(page.text, terms_by_page.get(page.pk, []))}
                 for page in Page.objects.filter(pk__in=page_ids, source__course_id=course_id).select_related('source').order_by('pk')[:8]]
     trusted.update({'lesson_title': revision.lesson.title, 'accepted_content_blocks': canonical_blocks,
+                    'publication_evidence': revision.live_manifest.get('evidence'),
+                    'publication_evidence_scope': 'Historical publication record only; no current accuracy or learner mastery is established.',
                     'context_coverage': {'omitted_blocks': omitted, 'original_pages_included': [item['page_id'] for item in evidence],
                                          'complete_source_coverage_claimed': False}})
     return evidence, trusted
@@ -624,6 +644,7 @@ def generate_job(job):
     """
     from .content_models import ContentRevision
     from .provider import generate_json
+    from .prompting import render_prompt, request_metadata
     from .jobs import cancelled
     records = list(ContentRevision.objects.filter(pk__in=job.payload['content_revision_ids'], source__course_id=job.course_id, accepted=True).select_related('source'))
     if len(records) != len(job.payload['content_revision_ids']):
@@ -651,7 +672,8 @@ def generate_job(job):
             'No questions are required. All claims and script reviews are pending. Evidence:\n' + json.dumps(evidence, ensure_ascii=False))
     plan_shape = {'version': 2, 'goal': job.payload['goal'], 'prerequisites': ['assumed knowledge'], 'glossary': [{'term': 'term', 'meaning': 'meaning'}],
                   'claims': [{'id': 'claim1', 'text': 'specific claim', 'kind': 'source_supported', 'content_revision_ids': [records[0].pk], 'review': 'pending'}]}
-    response = generate_json(base + '\nFirst propose only {plan:...} with this exact shape: ' + json.dumps(plan_shape), cancelled=lambda: cancelled(job.pk))
+    plan_prompt = render_prompt('plan', {'instructions': base, 'output_shape': {'plan': plan_shape}})
+    response = generate_json(plan_prompt, cancelled=lambda: cancelled(job.pk))
     if not isinstance(response.get('plan'), dict):
         raise ValueError('Generated plan is missing.')
     plan = response['plan']
@@ -673,10 +695,11 @@ def generate_job(job):
         validate_definition(template, job.course_id, require_review=False)
     except (TypeError, KeyError) as exc:
         raise ValueError('Generated plan is malformed.') from exc
-    response = generate_json(base + '\nNow return {definition:...} following this exact schema. Preserve content_refs and plan exactly. '
+    script_prompt = render_prompt('script', {'instructions': base + '\nNow return {definition:...} following this exact schema. Preserve content_refs and plan exactly. '
         'Create 2 to 8 short measured narration segments; cover every planned claim. Timing inputs are integer picoseconds 0..1e9, edge>=setup, valid_until>=valid_from. '
         'Quadratic inputs are a,b,c,x,h in [-1000,1000], abs(h)>=1e-6. Use precisely the object IDs in the template. '
-        'Use natural spoken words for equations, not TeX. Definition template:\n' + json.dumps(template, ensure_ascii=False), cancelled=lambda: cancelled(job.pk))
+        'Use natural spoken words for equations, not TeX. Definition template:\n' + json.dumps(template, ensure_ascii=False)})
+    response = generate_json(script_prompt, cancelled=lambda: cancelled(job.pk))
     proposal = response.get('definition')
     if not isinstance(proposal, dict) or proposal.get('plan') != plan or proposal.get('content_refs') != refs:
         raise ValueError('Generated script changed the approved planning boundary or source identities.')
@@ -689,5 +712,7 @@ def generate_job(job):
         raise ValueError('Generated proposal must use the selected model family and two to eight segments.')
     if cancelled(job.pk):
         raise InterruptedError('Live generation cancelled.')
-    return {'definition': proposal, 'review': 'pending', 'coverage': {'selected_content_revision_ids': [record.pk for record in records],
+    from .evidence import proposed_map
+    return {'definition': proposal, 'evidence_map': proposed_map(proposal, job.course_id),
+            'prompt_metadata': [request_metadata('plan', plan_prompt), request_metadata('script', script_prompt)], 'review': 'pending', 'coverage': {'selected_content_revision_ids': [record.pk for record in records],
             'complete_course_coverage_claimed': False, 'scientific_correctness_verified': False}, 'provider_live_quality': 'not_verified_by_schema'}, {}

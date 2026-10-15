@@ -83,9 +83,36 @@ class LiveTests(TestCase):
         self.speech = self.speech_patch.start()
         self.addCleanup(self.speech_patch.stop)
 
+    def approve_fixture(self, definition=None):
+        """Synthetic human decisions exercise the real gate; never used in production."""
+        from .evidence import create_snapshot, human_review, latest_snapshot, proposed_map
+        definition = definition or self.definition
+        draft = LiveDraft.objects.filter(lesson=self.lesson).first()
+        if draft is None:
+            draft = LiveDraft.objects.create(lesson=self.lesson, definition=definition)
+        elif draft.definition != definition:
+            draft.definition = copy.deepcopy(definition)
+            draft.version += 1
+            draft.save()
+        snapshot = latest_snapshot(self.lesson, draft)
+        if snapshot is None:
+            evidence_map = proposed_map(definition, self.course.pk)
+            evidence_map['prerequisites'] = [{'prerequisite_index': i, 'claim_ids': [definition['plan']['claims'][0]['id']],
+                'rationale': 'Synthetic fixture: this knowledge is explicitly assumed.'} for i in range(len(definition['plan']['prerequisites']))]
+            for claim in evidence_map['claims']:
+                claim['derivation'] = 'Synthetic fixture derivation for explicit review.'
+            snapshot = create_snapshot(self.lesson, draft, evidence_map)
+            human_review(self.lesson, draft, snapshot, 'approve',
+                         [{'finding_id': f['id'], 'rationale': 'Synthetic human test decision; original comparison represented by fixture.'}
+                          for f in snapshot.findings if f['severity'] == 'human'], 'Synthetic test review, not a real content endorsement.')
+        return draft
+
     def job(self, definition=None):
+        from .evidence import publication_gate
+        draft = self.approve_fixture(definition)
+        identity = publication_gate(self.lesson, draft.definition, draft.version)
         return Job.objects.create(course=self.course, lesson=self.lesson, kind='live_compile', status='running',
-                                  payload={'draft_version': 1, 'definition': definition or self.definition})
+                                  payload={'draft_version': draft.version, 'definition': draft.definition, 'evidence': identity})
 
     def compiled(self, definition=None):
         result, _ = compile_job(self.job(definition))
@@ -213,6 +240,7 @@ class LiveTests(TestCase):
         self.assertEqual(response.data['version'], 1)
         conflict = live_views.draft(self.factory.post('/', {'base_version': None, 'definition': self.definition}, format='json'), self.lesson.pk)
         self.assertEqual(conflict.status_code, 409)
+        self.approve_fixture()
         queued = live_views.compile(self.factory.post('/', {'draft_version': 1}, format='json'), self.lesson.pk)
         self.assertEqual(queued.status_code, 202)
         job = Job.objects.get(pk=queued.data['job']['id'])
@@ -269,6 +297,10 @@ class LiveTests(TestCase):
         with patch('study.provider.generate_json', side_effect=[{'plan': pending['plan']}, {'definition': pending}]) as provider:
             result, _ = generate_job(job)
         self.assertEqual(provider.call_count, 2)
+        import hashlib
+        for index, metadata in enumerate(result['prompt_metadata']):
+            self.assertEqual(metadata['request_sha256'], hashlib.sha256(provider.call_args_list[index].args[0].encode('utf-8')).hexdigest())
+        self.assertEqual(result['evidence_map']['version'], 1)
         self.assertEqual(result['definition']['segments'][0]['review'], 'pending')
         self.assertFalse(result['coverage']['scientific_correctness_verified'])
         self.assertEqual(self.lesson.revisions.count(), 0)
@@ -325,6 +357,7 @@ class LiveTests(TestCase):
         # Same saved content with explicit accepted flags is a new review decision.
         approved = live_views.draft(self.factory.post('/', {'base_version': 2, 'definition': edited}, format='json'), self.lesson.pk)
         self.assertEqual(approved.data['definition']['segments'][0]['review'], 'accepted')
+        self.approve_fixture(approved.data['definition'])
         queued = live_views.compile(self.factory.post('/', {'draft_version': 3}, format='json'), self.lesson.pk)
         self.assertEqual(queued.status_code, 202)
 

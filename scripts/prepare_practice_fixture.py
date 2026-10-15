@@ -1,4 +1,4 @@
-"""Create a local optional-practice fixture through production APIs, without AI."""
+"""Prepare optional practice; new publication requires a recorded human evidence review."""
 import json
 from pathlib import Path
 from urllib.request import Request, urlopen
@@ -26,8 +26,19 @@ lesson = lesson or api('/courses/8/live-lessons/', {'title': definition['title']
 draft = api(f"/lessons/{lesson['id']}/live-draft/")
 if not draft or draft['definition'] != definition:
     draft = api(f"/lessons/{lesson['id']}/live-draft/", {'base_version': draft['version'] if draft else None, 'definition': definition})
-job = api(f"/lessons/{lesson['id']}/live-compile/", {'draft_version': draft['version']})['job']
-result = {'lesson_id': lesson['id'], 'job_id': job['id']}
+evidence = api(f"/lessons/{lesson['id']}/live-evidence/")
+if evidence['publication']['allowed']:
+    job = api(f"/lessons/{lesson['id']}/live-compile/", {'draft_version': draft['version']})['job']
+    result = {'lesson_id': lesson['id'], 'job_id': job['id'], 'review_status': 'human_reviewed'}
+else:
+    # A historical compiled fixture can still exercise playback without creating a new release.
+    jobs = api('/jobs/?course=8')
+    historical = next((item for item in jobs if item['lesson'] == lesson['id'] and item['kind'] == 'live_compile'
+                       and item['status'] == 'complete' and item.get('result', {}).get('revision_id')), None)
+    result = {'lesson_id': lesson['id'], 'job_id': historical['id'] if historical else None,
+              'draft_version': draft['version'], 'review_status': 'needs_human_review',
+              'historical_playback_only': bool(historical),
+              'next_step': 'Inspect the saved draft and evidence in Script editor. Record a real human decision before compiling a new revision.'}
 output = Path(__file__).resolve().parents[1] / 'artifacts' / 'practice-fixture.json'
 output.write_text(json.dumps(result, indent=2), encoding='utf-8')
 print(json.dumps(result))

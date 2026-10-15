@@ -2,6 +2,8 @@
 
 Working implementation agreement, version 1. Legacy endpoints and schemas remain unchanged.
 
+Evidence snapshots, human decisions and local semantic review packages extend this agreement without changing definition v1. See [EVIDENCE-REVIEW.md](EVIDENCE-REVIEW.md) for the map/API contracts. New compilation requires a current human-approved evidence snapshot; existing published revisions remain readable.
+
 ## Content
 
 `ContentRevision`: source FK, number, source_digest, document JSON, accepted boolean,

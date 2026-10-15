@@ -98,6 +98,97 @@ export type LiveManifest = {
   review: unknown
 }
 export type LiveDraft = { version: number; definition: LiveDefinition }
+
+export type EvidenceAnchor = { content_revision_id: number; block_id: string; equation_id: string | null }
+export type ClaimEvidence = { claim_id: string; anchors: EvidenceAnchor[]; assumptions: string[]; derivation: string }
+export type EvidenceRelation = { type: 'defines' | 'derived_from' | 'requires' | 'contradicts'; from_claim_id: string; to_claim_id: string }
+export type EvidencePrerequisite = { prerequisite_index: number; claim_ids: string[]; rationale: string }
+export type EvidenceAssertion = {
+  claim_id: string
+  scene_id: string
+  kind: 'timing_interval' | 'quadratic_derivative'
+  output: string
+  expected: number | boolean
+  unit: 'ps' | 'boolean' | 'dimensionless'
+}
+export type EvidenceEquation = { claim_id: string; equation_id: string; latex: string }
+export type EvidenceMap = {
+  version: 1
+  claims: ClaimEvidence[]
+  relations: EvidenceRelation[]
+  prerequisites: EvidencePrerequisite[]
+  assertions: EvidenceAssertion[]
+  equations: EvidenceEquation[]
+}
+export type EvidenceFinding = { id: string; severity: 'blocking' | 'human'; code: string; message: string; claim_id: string | null }
+export type EvidenceProvenanceAnchor = EvidenceAnchor & {
+  claim_id: string
+  source_id: number
+  page_id: number
+  page_number: number
+  region_id: number | null
+  crop: number[] | null
+  source_digest: string
+  block_hash: string
+  equation_latex: string | null
+  equation_hash: string | null
+}
+export type EvidenceProvenance = {
+  anchors: EvidenceProvenanceAnchor[]
+  content_hashes: Array<{ content_revision_id: number; document_hash: string; source_digest: string; provenance_hash: string }>
+}
+export type SemanticFinding = { claim_id: string; verdict: 'supported' | 'unsupported' | 'uncertain' | 'contradicted'; rationale: string }
+export type EvidenceReviewRecord = {
+  id: number
+  reviewer_type?: 'human' | 'provider'
+  decision: 'approve' | 'reject' | 'advisory'
+  note: string
+  findings?: EvidenceFinding[] | SemanticFinding[]
+  resolutions?: Array<{ finding_id: string; rationale: string }>
+  prompt_metadata?: unknown
+  created_at?: string
+}
+export type EvidenceSnapshot = {
+  id: number
+  draft_version: number
+  definition_hash: string
+  map_hash: string
+  evidence_map: EvidenceMap
+  provenance: EvidenceProvenance
+  findings: EvidenceFinding[]
+  prompt_metadata: unknown
+  latest_human_review?: EvidenceReviewRecord | null
+  latest_semantic_review?: EvidenceReviewRecord | null
+  created_at: string
+}
+export type EvidenceEnvelope = {
+  draft_version: number
+  definition_hash: string
+  snapshot: EvidenceSnapshot | null
+  report: {
+    findings: EvidenceFinding[]
+    deterministic_passed: boolean
+    scientific_correctness_verified: false
+    checks: {
+      mathematical: { status: 'not_run' | 'passed' | 'failed'; assertion_count: number }
+      provenance: { status: 'passed' | 'failed' | 'not_run' }
+      structural: { status: 'passed' | 'failed' | 'not_run' }
+      semantic: { status: 'human_review_required' }
+    }
+  }
+  publication: { allowed: boolean; reason: string; snapshot_id: number | null; review_id: number | null }
+}
+export type SemanticReviewPackageResponse = {
+  review_package: {
+    version: 1
+    candidate: unknown
+    resolved_evidence: unknown
+    output_schema: unknown
+    prompt_metadata: { name: string; version: number; sha256: string }
+    prompt: string
+  }
+  disclosure: string
+}
 export type LiveRevision = { id: number; lesson: number; number?: number; format: 'live_scene_v1'; live_definition: LiveDefinition; live_manifest: LiveManifest; created_at?: string }
 export type LessonRevisionSummary = { id: number; number: number; format?: 'legacy_manim' | 'live_scene_v1'; live_definition?: LiveDefinition | null; live_manifest?: LiveManifest | null }
 export type LessonSummary = { id: number; course: number; title: string; revisions: LessonRevisionSummary[] }

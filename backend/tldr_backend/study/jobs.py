@@ -64,6 +64,8 @@ def merge_evidence(*groups):
     return list(result.values())[:8]
 
 def chat_job(job):
+    from .answer_review import evidence_fingerprint, prepare_answer_review
+    from .prompting import render_prompt, request_metadata
     payload = job.payload
     conversation = Conversation.objects.get(pk=payload['conversation_id'],course_id=job.course_id)
     message = Message.objects.get(pk=payload['message_id'],conversation=conversation,role='assistant')
@@ -73,8 +75,12 @@ def chat_job(job):
     if not evidence:
         return {'message_id':message.id}, {'message':message,'content':'I could not find relevant evidence in this course. Import material, correct its extracted text, or select a source region and try again.','citations':[]}
     history = list(conversation.messages.filter(status='complete').exclude(pk=payload.get('user_message_id')).order_by('-id').values('role','content')[:10])[::-1]
-    images = image_parts(evidence)
-    prompt = prompt_base(evidence)+json.dumps({'task':'Answer the question; return {answer:string,citations:array}. Cite at least one supporting excerpt or provided visual-only region.','question':payload['content'],'history':history,'paused_context':context},ensure_ascii=False)
+    with transaction.atomic():
+        fingerprint = evidence_fingerprint(evidence, job.course_id)
+        images = image_parts(evidence)
+        if evidence_fingerprint(evidence, job.course_id) != fingerprint:
+            raise ValueError('Answer evidence changed while preparing source images.')
+    prompt = render_prompt('tutor', {'evidence': evidence, 'task':'Answer the question; return {answer:string,citations:array}. Cite each course-specific assertion using supporting excerpts or supplied visual-only regions.', 'question':payload['content'],'history':history,'paused_context':context})
     result = generate_json(prompt,cancelled=lambda:cancelled(job.id),images=images)
     answer = result.get('answer')
     if not isinstance(answer,str) or not answer.strip() or len(answer)>30000:
@@ -82,7 +88,14 @@ def chat_job(job):
     citations = validate_citations(result.get('citations'),evidence)
     if not citations:
         raise ValueError('Generated answer omitted supporting citations.')
-    return {'message_id':message.id}, {'message':message,'content':answer,'citations':citations}
+    if cancelled(job.id):
+        raise InterruptedError('Answer generation cancelled.')
+    if evidence_fingerprint(evidence, job.course_id) != fingerprint:
+        raise ValueError('Answer evidence changed during generation. Retry with the latest sources.')
+    review = prepare_answer_review(answer, citations, evidence, context)
+    return {'message_id':message.id, 'prompts': [request_metadata('tutor', prompt)], 'evidence_review': review}, {
+        'message':message,'content':answer,'citations':citations,
+        'answer_evidence': evidence, 'answer_fingerprint': fingerprint}
 
 def lesson_job(job):
     from .rendering import validate_lesson, lesson_json_schema, narration_guidance
@@ -163,6 +176,10 @@ def run_job(job):
             if cancelled(job.id):
                 return
             if 'message' in updates:
+                if 'answer_evidence' in updates:
+                    from .answer_review import evidence_fingerprint
+                    if evidence_fingerprint(updates['answer_evidence'], job.course_id) != updates['answer_fingerprint']:
+                        raise ValueError('Answer evidence changed before publication. Retry with the latest sources.')
                 message = updates['message']
                 message.content, message.citations, message.status = updates['content'],updates['citations'],'complete'
                 message.save(update_fields=['content','citations','status'])

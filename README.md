@@ -2,6 +2,8 @@
 
 The isolated implementation adds [source-linked Notes and narrated live lessons](docs/LIVE-STUDY.md), with local timing/calculus examples, optional exploration and practice, and canonical SVG-to-MP4 export. Its separate launcher uses ports 5174/8766. See the [verification record](docs/LIVE-VERIFICATION.md) for tested behavior and pending checks.
 
+The [evidence review workflow](docs/EVIDENCE-REVIEW.md) adds versioned runtime prompts, claim-level source anchors, exact equation and numerical checks, immutable review history and a human approval gate for new lessons. Semantic review packages are prepared locally; no additional AI review transfer is enabled.
+
 A local desktop-browser study workspace: keep course sources together, ask image-aware questions with citations, and turn concepts into narrated visual lessons you can pause and question.
 
 The current interface is a functional prototype. The user requested a later redesign; the prioritized [UI checklist](docs/UI-REDESIGN-CHECKLIST.md) records that deferred work. Local LaTeX rendering now covers chat, source previews, study notes, quizzes and both sides of flashcards.

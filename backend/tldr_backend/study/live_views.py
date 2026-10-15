@@ -87,9 +87,11 @@ def compile(request, lesson_id):
         if version != record.version:
             return Response({'detail': 'The draft changed. Reload before compiling.', 'current_version': record.version}, status=409)
         definition = _definition(record.definition, lesson.course_id, require_review=True)
-        job = lesson.jobs.filter(kind='live_compile', status__in=['queued', 'running'], payload__draft_version=version).first()
+        from .evidence import publication_gate
+        identity = _checked(publication_gate, lesson, definition, version)
+        job = lesson.jobs.filter(kind='live_compile', status__in=['queued', 'running'], payload__draft_version=version, payload__evidence=identity).first()
         if job is None:
-            job = Job.objects.create(course=lesson.course, lesson=lesson, kind='live_compile', payload={'draft_version': version, 'definition': definition})
+            job = Job.objects.create(course=lesson.course, lesson=lesson, kind='live_compile', payload={'draft_version': version, 'definition': definition, 'evidence': identity})
     return Response({'job': JobSerializer(job).data}, status=202)
 
 
