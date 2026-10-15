@@ -2,7 +2,7 @@
 
 This implementation adds structured Notes and a separate live lesson format to the existing React/Django application. The authored examples run with generation disabled. Original sources and legacy Manim lessons remain available.
 
-The implementation branch is `codex/tldr-implementation`, based on `4a45ec20f2b3138e320650e104211a604c4d98df`. Its managed checkout is `C:\Users\Achita\.codex\worktrees\tldr-implementation\tldr`. The concurrent UI checkout was not copied or edited.
+The implementation branch is `codex/tldr-implementation`, based on `4a45ec20f2b3138e320650e104211a604c4d98df`. Its managed checkout is `C:\Users\Achita\.codex\worktrees\tldr-implementation\tldr`. The committed UI update `55a5d75` from `codex/visual-study-tutor` is merged here, including its course outline, Video/Notes modes, light/dark theme, and persistent tutor chats. The original checkout was not edited.
 
 ## Run the isolated examples
 
@@ -99,4 +99,4 @@ This release bounds generation to manually selected accepted evidence and two mo
 
 See [LIVE-VERIFICATION.md](LIVE-VERIFICATION.md) for actual results and exact commands. The local authored pipeline, original-source transcription, deterministic models, publication, playback, practice, and exports have been exercised. Independent review approved the implementation with follow-ups.
 
-Human listening, learning efficacy, real provider quality, and operating-system background-tab recovery are not established. The manifest records human listening as pending. No model training, public hosting, Brightspace ingestion, universal simulator, push, or publication is included. Cinema/Margin integration awaits committed UI work; concurrent uncommitted files were excluded.
+Human listening, learning efficacy, real provider quality, and operating-system background-tab recovery are not established. The manifest records human listening as pending. No model training, public hosting, Brightspace ingestion, universal simulator, push, or publication is included. The committed Cinema/Margin UI coexists with the Study reader; switching workspaces pauses hidden playback and preserves reader and chat state. Future UI changes require another integration.

@@ -1,6 +1,18 @@
 # Live study verification — 15 October 2026
 
-Implementation: `codex/tldr-implementation`, based on `4a45ec20f2b3138e320650e104211a604c4d98df`. All application changes and generated examples are in the separate managed worktree. The original UI checkout was not edited. No commit, push, or publication was made.
+Implementation: `codex/tldr-implementation`, based on `4a45ec20f2b3138e320650e104211a604c4d98df`. All application changes and generated examples are in the separate managed worktree. The original UI checkout was not edited. The implementation is preserved in local commit `6998df2`; the subsequent UI integration merges `55a5d75`. No push or publication was made.
+
+## UI integration verification
+
+After merging `55a5d75` (course outline, persistent chats, Video/Notes workspaces and theme), the full backend suite passed **140 tests**. Frontend tests passed **67 tests**, including the incoming UI tests and a regression for complete live context serialization. Lint and the production build passed. The existing nonblocking large-chunk warning remains.
+
+`node frontend/tldr-frontend/scripts/verify-ui-merge.mjs` passed in Chrome: direct reader URLs, hidden-player pause, preserved playback position and inner tab, chat draft/back navigation, sidebar toggles, live attachment, legacy/live lesson filtering, course isolation, and layouts at 1600/1024/390 pixels without page overflow. Light desktop and dark mobile screenshots were inspected. Evidence: `artifacts/ui-merge-verification/results.json` and adjacent PNGs.
+
+The real tutor browser test passed again after the merge: the server accepted versioned exploration overrides and canonical time; fullscreen and unavailable-audio recovery passed. The merge retains an explicit API field allowlist rather than sending display-only segment metadata. The reader now follows the incoming dark theme; canonical exports retain their standalone appearance.
+
+The practice browser test also passed again, including real saved hint/attempt/reveal/skip actions, masking, position/preference reload, and no checkpoint retrigger. Independent review approved the merge with a nonblocking inherited follow-up: deleting a source can leave its region IDs attached to an existing chat draft; removing that context chip recovers sending. Pruning attachments across all chat sessions remains a follow-up.
+
+The measurements and movie hashes below describe the authored milestone before this UI merge. Previous movies are preserved; a new export uses a new frontend build hash.
 
 ## Results
 
@@ -99,7 +111,7 @@ Browser scripts expect this installed reference database's IDs. They exercise re
 - **A:** Structured Notes, source comparison, canonical equations, optimistic edits, acceptance/history/search, TeX ZIPs, and preserving re-extraction are implemented. General OCR ambiguity still needs human review.
 - **B:** Complete authored timing script, exact bounded model, saved Windows narration, measured segment cues, captions, and atomic bundle publication are implemented. Human listening remains pending.
 - **C:** The integrated local study milestone works without providers, including exploration restoration, shared Notes examples, optional practice, and validated tutor context. OS background-tab recovery has not been tested.
-- **D:** Canonical browser export, cache validation, cancellation, recovery paths, idempotent examples, and the derivative example are implemented. Cinema/Margin integration awaits committed UI changes; concurrent uncommitted work was excluded.
+- **D:** Canonical browser export, cache validation, cancellation, recovery paths, idempotent examples, and the derivative example are implemented. The committed Cinema/Margin UI at `55a5d75` has been integrated; future UI changes require another integration.
 - **E:** The bounded reviewed-evidence generation API and mocked two-step proposal path use the same validators/compiler. Real provider trials and generated teaching-quality evaluation were not performed. Automatic broad-course prerequisite discovery and textbook-disagreement reconciliation remain unimplemented; current generation uses manually selected accepted evidence and two registered model families.
 
 Human listening, learning efficacy, and real-provider quality are separate open gates. The evidence above supports the local authored pipeline; it does not establish those outcomes or universal source-to-lesson generation.

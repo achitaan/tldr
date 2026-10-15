@@ -13,6 +13,24 @@
   background: var(--study-ground);
 }
 
+.theme-dark .live-study-workspace {
+  --study-ink: var(--ink);
+  --study-muted: var(--muted);
+  --study-paper: var(--surface);
+  --study-ground: var(--paper);
+  --study-line: var(--line);
+  --study-line-strong: var(--line-strong);
+  --study-accent-dark: #8eb6ff;
+  --study-accent-soft: #24344d;
+}
+.theme-dark .live-study-workspace :is(.study-tabs,.notes-toolbar,.notes-equation,.notes-paper th,.notes-figure-placeholder,.source-visual svg,.notes-original,.notes-original-heading,.bound-visual,.live-revision-bar,.live-stage,.transcript-masked,.exploration-panel) { background: var(--study-ground); }
+.theme-dark .live-study-workspace .study-button:not(.primary) { background: var(--study-paper); }
+.theme-dark .live-study-workspace :is(.notes-original pre,.transcript-segment span) { color: var(--study-ink); }
+.theme-dark .live-study-workspace .transcript-segment:hover { background: var(--study-ground); }
+.theme-dark .live-study-workspace .transcript-segment.active { background: var(--study-accent-soft); }
+.theme-dark .live-study-workspace .note-block.uncertain { background: #342c1f; }
+.theme-dark .live-study-workspace .field-error { color: #ffa9a9; }
+
 .study-workspace-header,
 .notes-toolbar,
 .study-section-heading,
