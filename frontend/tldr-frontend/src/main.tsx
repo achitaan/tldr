@@ -2,6 +2,7 @@ import { lazy, StrictMode, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
 import './index.css'
+import './workspace-shell.css'
 import 'katex/dist/katex.min.css'
 
 const DesignGallery = lazy(() => import('./design-gallery/DesignGallery'))

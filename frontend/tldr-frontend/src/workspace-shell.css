@@ -1,0 +1,71 @@
+/* Canonical shell geometry. Reading and each sidebar own their scrolling;
+   children expand naturally. Scoped to the app so exports/gallery are unaffected. */
+.app-shell { position: fixed; inset: 0; height: 100dvh; min-height: 0; overflow: hidden; }
+.app-shell .app-main { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; }
+.app-shell .topbar { position: relative; top: auto; flex: 0 0 auto; padding: .65rem 1rem; }
+.app-shell .course-workspace { height: auto; flex: 1; min-height: 0; overflow: hidden; }
+.app-shell .workspace-nav { position: relative; top: auto; flex: 0 0 auto; flex-wrap: wrap; overflow: visible; gap: 0 .5rem; }
+.app-shell .course-study-layout { flex: 1; min-height: 0; overflow: hidden; }
+.app-shell .course-study-layout > .workspace-body { min-height: 0; overflow: hidden; }
+.app-shell .primary-pane { min-height: 0; overflow: hidden; }
+.app-shell .workspace-view { height: 100%; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.app-shell .shared-course-sidebar,
+.app-shell .study-sidebar { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.app-shell .shared-course-sidebar .outline-pages { max-height: none; overflow: visible; scrollbar-gutter: auto; }
+.app-shell .study-sidebar { display: block; }
+.app-shell .study-sidebar[hidden] { display: none; }
+.app-shell .notes-margin-tabs { position: sticky; top: 0; z-index: 3; margin: 0; padding-inline: 1rem; background: var(--surface); }
+.app-shell .notes-margin-content,
+.app-shell .margin-tutor,
+.app-shell .chat-panel,
+.app-shell .chat-history,
+.app-shell .message-list { height: auto; min-height: 0; max-height: none; flex: none; overflow: visible; }
+.app-shell .margin-tutor[hidden],.app-shell .notes-margin-content[hidden] { display: none; }
+.app-shell .margin-tutor { display: block; }
+.app-shell .chat-panel { display: flex; flex-direction: column; width: 100%; }
+.app-shell .chat-composer { margin-top: .5rem; }
+.app-shell .reading-page-shell,
+.app-shell .source-workspace > .source-columns,
+.app-shell .full-transcript > div,
+.app-shell .transcript,
+.app-shell .notes-original { max-height: none; overflow: visible; }
+.app-shell .notes-original { position: static; }
+.app-shell .source-workspace { height: auto; min-height: 100%; }
+
+/* Interface text uses one family; source prose retains its reading typography. */
+.app-shell .topbar,
+.app-shell .workspace-nav,
+.app-shell .shared-course-sidebar,
+.app-shell .study-sidebar { font-family: var(--font-ui); }
+.app-shell .topbar-left .topbar-brand { font-family: var(--font-ui); font-size: 1.15rem; font-weight: 750; letter-spacing: -.03em; }
+.app-shell .topbar-left > div { min-width: 0; }
+.app-shell .topbar-left .topbar-brand { flex-shrink: 0; }
+.app-shell .topbar-left strong { font-size: .85rem; line-height: 1.4; }
+.app-shell .study-sidebar .chat-header h2,
+.app-shell .study-sidebar .notes-margin-tabs button,
+.app-shell .margin-context-title,
+.app-shell .margin-source-link,
+.app-shell .margin-course-sources button,
+.app-shell .margin-ask h2 { font-family: var(--font-ui); font-size: .85rem; font-weight: 600; }
+.app-shell .chat-header { padding: 1rem; border-bottom: 1px solid var(--line); align-items: center; }
+.app-shell .chat-header h2 { margin: 0; }
+.app-shell .notes-margin-tabs button { min-height: 48px; }
+.app-shell .study-workspace-header { display: grid; align-items: start; gap: .85rem; padding: 1rem 1.25rem; }
+.app-shell .study-workspace-header h1 { font-size: 1.55rem; line-height: 1.2; }
+.app-shell .study-selectors { min-width: 0; }
+.app-shell .study-selectors label { flex: 1 1 150px; min-width: 0; }
+.app-shell .study-selectors select { width: 100%; min-width: 0; }
+.app-shell .new-live-lesson { flex-wrap: wrap; padding-left: 0; border-left: 0; }
+
+@media (max-width: 899px) {
+  .app-shell .course-study-layout > .workspace-body { display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: minmax(0,1fr); }
+  .app-shell .workspace-body:not(.chat-collapsed) > .primary-pane { display: none; }
+  .app-shell .study-sidebar { border: 0; }
+  .app-shell .topbar-status { flex-direction: row; flex-shrink: 0; }
+  .app-shell .topbar-left { gap: .5rem; }
+  .app-shell .topbar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .app-shell .workspace-nav > div { flex-wrap: wrap; }
+  .app-shell .workspace-tab { padding-inline: .55rem; font-size: .75rem; min-height: 42px; }
+  .app-shell .course-actions { margin-left: auto; }
+  .app-shell .tutor-toggle { font-size: .75rem; }
+}

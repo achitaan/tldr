@@ -209,7 +209,7 @@ function CourseWorkspace({ course, courses, sidebarOpen, narrow, onCloseSidebar,
   const [tab, setTab] = useState<WorkspaceTab>(initialReaderView ? 'reader' : initialLessonView ? 'lessons' : 'sources')
   const initialWorkspaceResolved = useRef(initialLessonView || initialReaderView)
   const [showJobs, setShowJobs] = useState(false)
-  const [chatOpen, setChatOpen] = useState(true)
+  const [chatOpen, setChatOpen] = useState(() => !narrow)
   const [marginTab, setMarginTab] = useState<StudySidebarTab>('sources')
   const [readingSelection, setReadingSelection] = useState<ReadingSelection>()
   const [sourceNavigation, setSourceNavigation] = useState<{ sourceId: CourseBundle['sources'][number]['id']; pageIndex: number }>()
@@ -230,19 +230,16 @@ function CourseWorkspace({ course, courses, sidebarOpen, narrow, onCloseSidebar,
   const bundleRef = useRef(bundle)
   const viewRefs = useRef<Record<WorkspaceTab, HTMLDivElement | null>>({ sources: null, lessons: null, study: null, reader: null })
   const viewScroll = useRef<Record<WorkspaceTab, number>>({ sources: 0, lessons: 0, study: 0, reader: 0 })
-  const documentScroll = useRef<Record<WorkspaceTab, number>>({ sources: 0, lessons: 0, study: 0, reader: 0 })
 
   const activateTab = (next: WorkspaceTab) => {
+    if (narrow) setChatOpen(false)
     if (next === tab) return
     const currentView = viewRefs.current[tab]
     if (currentView) viewScroll.current[tab] = currentView.scrollTop
-    const documentScrolling = window.matchMedia('(max-width: 899px)').matches
-    if (documentScrolling) documentScroll.current[tab] = window.scrollY
     setTab(next)
     window.requestAnimationFrame(() => {
       const nextView = viewRefs.current[next]
       if (nextView) nextView.scrollTop = viewScroll.current[next]
-      if (documentScrolling) window.scrollTo(0, documentScroll.current[next])
     })
   }
 

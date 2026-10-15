@@ -51,6 +51,7 @@ function CourseChatPanel(props: Props) {
   const composerRef = useRef<HTMLTextAreaElement>(null)
   const newChatRef = useRef<HTMLButtonElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const followingMessages = useRef(true)
   const panelRef = useRef<HTMLElement>(null)
   const focusComposer = useRef(false)
   const mutate = useCallback((change: (store: ChatSessionMap) => ChatSessionMap) => {
@@ -151,7 +152,20 @@ function CourseChatPanel(props: Props) {
     }
   }, [active, selectedKey, attachmentRequest])
   useEffect(() => {
-    if (active) scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
+    followingMessages.current = true
+  }, [selectedKey])
+  useEffect(() => {
+    if (!active) return
+    const owner = panelRef.current?.closest<HTMLElement>('.study-sidebar')
+    if (!owner) return
+    const track = () => { followingMessages.current = owner.scrollHeight - owner.scrollTop - owner.clientHeight < 160 }
+    owner.addEventListener('scroll', track, { passive: true })
+    return () => owner.removeEventListener('scroll', track)
+  }, [active])
+  useEffect(() => {
+    if (!active || !followingMessages.current) return
+    const owner = scrollRef.current?.closest<HTMLElement>('.study-sidebar')
+    owner?.scrollTo({ top: owner.scrollHeight, behavior: 'instant' })
   }, [active, selectedKey, session?.messages])
 
   useEffect(() => {
