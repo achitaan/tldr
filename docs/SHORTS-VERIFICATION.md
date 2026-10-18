@@ -6,15 +6,16 @@ account connection or YouTube upload was performed.
 
 ## Code and data
 
-- Full backend suite: 206 tests passed. Django checks passed; migration dry-run
+- Full backend suite: 207 tests passed. Django checks passed; migration dry-run
   reported no changes. The full run includes Shorts corruption/background checks
   and OAuth callback log redaction.
 - Frontend: 77 tests passed; ESLint passed without warnings; production build
   passed. Vite retains its existing large-chunk advisory.
 - Preservation comparison: 280 original/media hashes checked; `changed=[]` and
   `copied_changed=[]`. Original checkout `git status --short` was empty.
-- Course 8 ZIP: 281 entries, three Short revisions and twelve Short bundle assets;
-  no OAuth/credential/upload-session entries. This check preceded final MP4 completion.
+- Course 8 ZIP: 284 entries, three Short revisions, twelve Short bundle assets
+  and all three finished movies. Movie hashes and archive CRC passed; no connection
+  secret fields or credential entries were found.
 - Native independent code, mathematical/script and static-frame review approved
   after findings were fixed. Subsequent source-sidebar wiring and fractional-frame
   export correction received targeted root verification.
@@ -61,6 +62,7 @@ Per-call token counters were unavailable; no zero-use or cost estimate is claime
 ## Completed portrait exports
 
 - Revision 1, job 77: 2638 frames, 1080×1920 at 30 fps, narration 87.905 s, decoded audio 87.936 s. Full decode and 30 canonical checkpoints passed; maximum mean pixel difference 1.755/255. SHA-256 `932b24c0cffe677083697b4f3fcc45bc77c6d4cb459b08d05ddba6a661ff53e4`.
+- Revision 2, job 79: 2555 frames, 1080×1920 at 30 fps, narration 85.165 s, decoded audio 85.184 s. Full decode and 31 canonical checkpoints passed; maximum mean pixel difference 2.074/255. SHA-256 `a7080f0f1e0293b2938eeac069a446537ff74377c951a25f881238d676679b8d`.
 - Revision 3, job 78: 2692 frames, 1080×1920 at 30 fps, narration 89.705 s, decoded audio 89.728 s. Full decode and 30 canonical checkpoints passed; maximum mean pixel difference 2.261/255. SHA-256 `23ddd78cb2c4134ec72090ed86b0cdf4665dea67138132a61b0084954e142502`.
 
 Movies and completion records are under `artifacts/live-data/media/short_exports/`.
@@ -74,3 +76,62 @@ The final natural-playback run records each part starting near zero and ending
 at its full duration. Its harness reapplies 4x after each media metadata load;
 the application uses normal-speed narration. The last part pauses rather than
 automatically entering another series. Evidence is in `uninterrupted-watch.json`.
+
+## Follow-up on 2026-10-18
+
+- Full backend suite now passes 207 tests, including an unavailable-provider
+  regression with environment credentials removed and the network constructor
+  blocked. It returns 503 without creating a proposal job or starting a network call.
+- Frontend 77 tests, lint and production build passed after the scoped theme and
+  video-only swipe changes. The previous Vite chunk-size advisory remains.
+- All three parts were watched continuously at **1x** from zero to their natural
+  ends with external requests blocked. Positions/watched markers persisted and
+  playback paused after part three. See `uninterrupted-watch-1x.json`.
+- Saved narration has no saturated 16-bit samples. RMS levels are approximately
+  -20.1 to -20.3 dBFS; the longest quiet interval at the -45 dBFS threshold is
+  1.02 seconds. No human listening or pronunciation assessment is inferred.
+- Chrome emulation at iPhone 13 and Pixel 7 dimensions checks taps, captions,
+  mute, replay, hidden-player pausing and native touch swipes. The Notes primary
+  action contrast is 10.93:1 in light mode and 8.42:1 in dark mode. This is a
+  measured button check, not an accessibility-conformance claim.
+- Repeated immediate post-swipe synthetic taps sometimes emitted pointer events
+  without a browser click. The passing mobile checks exercise controls before
+  gestures; this sequence still needs physical-device verification. Diagnostics
+  are retained under `artifacts/shorts-browser/mobile-touch/`.
+- Preservation recheck: 280 hashes; no changes in originals or copied baseline assets.
+
+Real generation remains unavailable: the runtime has no provider key or required
+project/data acknowledgements. Automatic approval also rejected a live proposal
+POST because it could transmit course content if configuration changed. No live
+trial was sent; the network-blocked fixture regression above provides the safe
+unavailable-provider check. Google OAuth setup, real upload, human listening,
+physical devices and learning efficacy remain separate checks.
+
+### Final media and packaging result
+
+All three portrait movies now pass independent full video/audio decoding,
+1080×1920/30 fps/frame-count checks, SHA-256 checks and canonical checkpoint
+comparisons. Revision 2 initially encountered Chrome media decoder error 3 while
+other browser tests ran; its isolated retry completed. This is recorded as a
+transient failure/retry, not a claimed decoder fix. Existing completed artifacts
+were preserved.
+
+The final course ZIP contains all three exact MP4 hashes, 284 entries and three
+immutable Short revisions. Full archive CRC testing passed. Connection-secret
+field/filename checks found none. Reports are `export-verification.json`,
+`course-export.json`, `narration-quality.json`, `bundle-recheck.json` and
+`uninterrupted-watch-1x.json` under `artifacts/shorts-browser/`.
+
+Reproduce the final media checks from the implementation root after completing
+exports and setting `TLDR_DATA_DIR` to `artifacts/live-data`:
+
+```powershell
+& $py scripts/verify_short_exports.py --jobs 77 79 78
+& $py scripts/verify_short_course_export.py --course 8 --jobs 77 79 78
+& $py scripts/verify_short_audio.py
+```
+
+Build the frontend before backend tests that exercise the local export runner.
+Keep production builds and frame capture separate: rebuilding `dist` while a
+capture/test reads it can invalidate its dependencies. The final checks used a
+completed build. No new agent calls were launched for this bounded follow-up.

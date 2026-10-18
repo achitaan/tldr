@@ -105,6 +105,10 @@ sessions and media; OAuth credentials and upload session secrets are excluded.
 
 ```powershell
 $env:TLDR_DATA_DIR = Join-Path (Get-Location) 'artifacts/baseline-data'
+# Export-runner tests require the built frontend.
+Push-Location frontend/tldr-frontend
+npm run build
+Pop-Location
 Push-Location backend/tldr_backend
 & $py manage.py check
 & $py manage.py makemigrations --check --dry-run
@@ -139,3 +143,36 @@ compare browser checkpoints with the Python model and decoded video pixels.
 YouTube protocol references: [Shorts format](https://support.google.com/youtube/answer/15424877?hl=en),
 [video insert](https://developers.google.com/youtube/data/reference/rest/v3/videos/insert),
 and [resumable uploads](https://developers.google.com/youtube/data/guides/using_resumable_upload_protocol).
+
+## Additional local checks
+
+```powershell
+# Full normal-speed watching with provider/Internet requests blocked:
+$env:TLDR_SHORTS_TEST_SPEED = '1'
+node frontend/tldr-frontend/scripts/verify-short-watch.mjs
+Remove-Item Env:TLDR_SHORTS_TEST_SPEED
+# Chrome mobile emulation; real devices are a separate check:
+node frontend/tldr-frontend/scripts/verify-short-mobile.mjs
+& $py scripts/verify_short_audio.py
+```
+
+The audio report checks PCM integrity, saturation and long quiet intervals. It
+cannot establish intelligibility, pronunciation or human listening. Mobile
+controls and native swipes are tested independently; immediate post-swipe click
+synthesis is inconclusive in the installed Chrome emulation. The video stage owns
+swipes, and controls retain ordinary scrolling/touch behavior. Consolidated Notes
+and Shorts inherit the global control theme; diagrams retain readable semantic colours.
+
+## Human review still required
+
+Listen to the three complete parts at 1x while following their captions and
+source links. In the derived interval example, check the 8–11 ns required window,
+the 2 ns setup margin, the hold-failure example ending at 10.5 ns, and the exact
+zero-margin boundaries. Check mathematical pronunciations, sentence endings and
+caption readability. These checks have not been recorded as human approval.
+
+On a physical phone, specifically test a swipe followed immediately by a caption
+or mute tap, and scrolling around the video controls. The emulation results do
+not settle that rapid-interaction sequence. If satisfied with an exact draft,
+use the studio's explicit approval and compile it again before preparing a
+YouTube preview. Google setup and final upload confirmation remain separate.

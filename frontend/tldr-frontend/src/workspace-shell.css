@@ -69,3 +69,24 @@
   .app-shell .course-actions { margin-left: auto; }
   .app-shell .tutor-toggle { font-size: .75rem; }
 }
+
+/* Consolidated Notes/Shorts also use the shared study components. */
+.app-shell .course-workspace,.app-shell .live-study-workspace {
+  --study-ink: var(--ink);
+  --study-muted: var(--muted);
+  --study-paper: var(--surface);
+  --study-ground: var(--paper);
+  --study-line: var(--line);
+  --study-line-strong: var(--line-strong);
+  --study-accent: var(--accent);
+  --study-accent-dark: var(--accent-dark);
+  --study-accent-soft: var(--accent-soft);
+}
+.app-shell .study-button { background: var(--study-paper); color: var(--study-ink); }
+.app-shell .study-button.primary,.app-shell .player-main-button { background: var(--study-accent); color: var(--on-accent); }
+.app-shell .study-button.primary:hover:not(:disabled),.app-shell .player-main-button:hover:not(:disabled) { background: var(--study-accent-dark); }
+.app-shell.theme-dark .notes-workspace :is(.notes-toolbar,.notes-equation,.notes-paper th,.notes-figure-placeholder,.source-visual svg,.notes-original,.notes-original-heading,.bound-visual) { background: var(--study-ground); }
+.app-shell.theme-dark .notes-workspace .notes-original pre { color: var(--study-ink); }
+
+/* Keep diagram semantics readable independently of the control theme. */
+.app-shell .study-diagram { --study-accent: #5b9bff; }

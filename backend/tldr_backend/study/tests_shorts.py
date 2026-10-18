@@ -95,6 +95,20 @@ class ShortsTests(TestCase):
         compile_response = self.client.post(f'/api/shorts/{self.short.pk}/compile/', {}, content_type='application/json')
         self.assertEqual(compile_response.status_code, 400)
 
+    def test_disabled_provider_rejects_proposal_without_job_or_network(self):
+        # Synthetic fixture content only; no credentials or network access.
+        import os
+        before = Job.objects.filter(kind='short_propose').count()
+        with patch.dict(os.environ, {}, clear=True), \
+             patch('study.provider.requests.Session', side_effect=AssertionError('Network must not start')) as network:
+            response = self.client.post(f'/api/courses/{self.course.pk}/short-series/propose/', {
+                'content_revision_ids': [self.content.pk], 'goal': 'Explain the synthetic timing fixture.',
+            }, content_type='application/json')
+        self.assertEqual(response.status_code, 503)
+        self.assertFalse(response.json()['configuration']['generation_enabled'])
+        self.assertEqual(Job.objects.filter(kind='short_propose').count(), before)
+        network.assert_not_called()
+
     def test_provider_cannot_self_approve_a_proposal(self):
         pending = copy.deepcopy(self.definition)
         pending['plan']['claims'][0]['review'] = 'accepted'
