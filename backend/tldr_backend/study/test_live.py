@@ -371,3 +371,43 @@ class LiveTests(TestCase):
         result = invalidate_changed_reviews(self.definition, scripted)
         self.assertEqual(result['segments'][0]['review'], 'accepted')
         self.assertEqual(result['segments'][1]['review'], 'pending')
+
+
+    def _set_study_scope(self):
+        self.source.status = 'ready'
+        self.source.save(update_fields=['status'])
+        self.lesson.study_scope = {'source_id': self.source.id, 'page_ids': [self.page.id], 'label': 'Selected page', 'kind': 'pages'}
+        self.lesson.save(update_fields=['study_scope'])
+
+    def test_scoped_live_generate_rejected_before_provider_or_job(self):
+        self._set_study_scope()
+        body = {'goal': 'Explain', 'content_revision_ids': [self.content.id], 'model_kind': 'timing_interval'}
+        with patch('study.provider.generate_json') as provider:
+            response = self.client.post(f'/api/lessons/{self.lesson.id}/live-generate/', body, content_type='application/json')
+            self.assertEqual(response.status_code, 409)
+            self.assertIn('block-level selection', response.json()['detail'])
+            self.assertEqual(Job.objects.count(), 0)
+            job = Job.objects.create(course=self.course, lesson=self.lesson, kind='live_generate', status='running', payload=body)
+            with self.assertRaisesMessage(ValueError, 'block-level selection'):
+                generate_job(job)
+            provider.assert_not_called()
+
+    def test_scoped_live_manual_draft_rejects_foreign_source_and_page_blocks(self):
+        self._set_study_scope()
+        path = f'/api/lessons/{self.lesson.id}/live-draft/'
+        response = self.client.post(path, {'base_version': None, 'definition': self.definition}, content_type='application/json')
+        self.assertEqual(response.status_code, 201)
+        foreign = Source.objects.create(course=self.course, title='Another lecture', kind='text', status='ready')
+        foreign_page = Page.objects.create(source=foreign, number=1, text='Other lecture', original_text='Other lecture')
+        document = copy.deepcopy(self.content.document)
+        document['blocks'][0]['page_id'] = foreign_page.id
+        record = ContentRevision.objects.create(source=foreign, number=1, source_digest=current_source_digest(foreign), source_provenance=source_provenance(foreign, document), accepted=True, document=document)
+        response = self.client.post(path, {'base_version': 1, 'definition': definition_for(record)}, content_type='application/json')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(LiveDraft.objects.get(lesson=self.lesson).version, 1)
+        other_page = Page.objects.create(source=self.source, number=2, text='Next chapter', original_text='Next chapter')
+        document['blocks'][0]['page_id'] = other_page.id
+        record = ContentRevision.objects.create(source=self.source, number=2, source_digest=current_source_digest(self.source), source_provenance=source_provenance(self.source, document), accepted=True, document=document)
+        response = self.client.post(path, {'base_version': 1, 'definition': definition_for(record)}, content_type='application/json')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(LiveDraft.objects.get(lesson=self.lesson).version, 1)

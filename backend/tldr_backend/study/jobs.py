@@ -100,16 +100,36 @@ def chat_job(job):
 def lesson_job(job):
     from .rendering import validate_lesson, lesson_json_schema, narration_guidance
     lesson = Lesson.objects.get(pk=job.lesson_id,course_id=job.course_id)
-    evidence = retrieve(job.course_id,job.payload['prompt'],job.payload.get('region_ids',[]))
-    context_evidence,context=contextual_material(job.course_id,job.payload.get('context',{}))
-    evidence=merge_evidence(context_evidence,evidence)
+    scope = lesson.study_scope
+    if scope:
+        from .lesson_scope import normalize_scope, scope_evidence, check_scope_context, MAX_PROMPT_CHARACTERS, SCOPE_TOO_LARGE
+        frozen = job.payload.get('study_scope')
+        if normalize_scope(frozen, job.course_id) != scope or frozen != scope:
+            raise ValueError('The job study_scope does not match the immutable lesson selection.')
+        evidence = scope_evidence(scope, job.course_id, job.payload.get('region_ids', []))
+        check_scope_context(scope, job.course_id, job.payload.get('context', {}))
+        # Context may supply the compatible paused scene, never extra evidence.
+        _, context = contextual_material(job.course_id, job.payload.get('context', {}))
+    else:
+        if job.payload.get('study_scope'):
+            raise ValueError('An unscoped lesson cannot run a scoped generation job.')
+        evidence = retrieve(job.course_id,job.payload['prompt'],job.payload.get('region_ids',[]))
+        context_evidence,context=contextual_material(job.course_id,job.payload.get('context',{}))
+        evidence=merge_evidence(context_evidence,evidence)
     if not evidence:
         raise ValueError('No relevant source evidence found. Import material or select a region first.')
     images = image_parts(evidence)
     minutes = job.payload.get('target_minutes',15)
     purpose=job.payload.get('purpose','lesson')
     prompt = prompt_base(evidence)+json.dumps({'task':'Create a visual study lesson. Return {spec:lesson matching schema,citations:array}. Preserve purpose and target_minutes. For followup, answer the question about the exact supplied paused scene and selected objects in a separate short clip. Every scene source_refs must cite evidence ids such as p12 or r3. Narration should explain diagrams and highlight objects. Never pad silent footage.','lesson_id':f'lesson{lesson.id}','title':lesson.title,'request':job.payload['prompt'],'purpose':purpose,'paused_context':context,'target_minutes':minutes,'narration_guidance':narration_guidance(minutes),'schema':lesson_json_schema()},ensure_ascii=False)
+    if scope and len(prompt) > MAX_PROMPT_CHARACTERS:
+        raise ValueError(SCOPE_TOO_LARGE)
     result = generate_json(prompt,cancelled=lambda:cancelled(job.id),images=images)
+    if scope:
+        current = scope_evidence(scope, job.course_id, job.payload.get('region_ids', []))
+        supplied = [{k: v for k, v in item.items() if k != 'image_supplied'} for item in evidence]
+        if current != supplied:
+            raise ValueError('Selected lesson evidence changed during generation. Retry with the latest source.')
     spec = validate_lesson(result.get('spec'))
     if spec['target_minutes'] != minutes:
         raise ValueError('Generated storyboard did not preserve the requested duration target.')

@@ -1,4 +1,5 @@
 import { request } from '../lib/api'
+import type { LessonStudyScope } from '../types'
 import type { AttemptAction, AttemptResult, ContentDocument, ContentRevision, EvidenceEnvelope, EvidenceMap, ExtractionProposal, LessonSummary, LiveDefinition, LiveDraft, LiveRevision, LiveSession, SemanticReviewPackageResponse, SourceSummary, StudyJob, ValidationResult } from './types'
 
 const API_ROOT = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '/api'
@@ -6,7 +7,7 @@ const API_ROOT = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.repl
 export const studyApi = {
   sources: (courseId: number, signal?: AbortSignal) => request<SourceSummary[]>(`/sources/?course=${courseId}`, { signal }),
   lessons: (courseId: number, signal?: AbortSignal) => request<LessonSummary[]>(`/lessons/?course=${courseId}`, { signal }),
-  createLiveLesson: (courseId: number, title: string) => request<LessonSummary>(`/courses/${courseId}/live-lessons/`, { method: 'POST', body: { title } }),
+  createLiveLesson: (courseId: number, title: string, study_scope?: LessonStudyScope) => request<LessonSummary>(`/courses/${courseId}/live-lessons/`, { method: 'POST', body: { title, ...(study_scope ? { study_scope } : {}) } }),
   contentRevisions: (sourceId: number, signal?: AbortSignal) => request<ContentRevision[]>(`/sources/${sourceId}/content/`, { signal }),
   saveContentRevision: (sourceId: number, body: { base_revision_id: number | null; document: ContentDocument; accept: boolean }) => request<ContentRevision>(`/sources/${sourceId}/content/`, { method: 'POST', body }),
   extractContent: (sourceId: number) => request<ExtractionProposal>(`/sources/${sourceId}/content/extract/`, { method: 'POST', body: {} }),

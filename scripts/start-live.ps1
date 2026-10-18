@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$Python = '', [switch]$CheckOnly)
+param([string]$Python = '', [string]$ConfigurationFile = '', [switch]$CheckOnly)
 . (Join-Path $PSScriptRoot 'common.ps1')
 if ($Python) { $PythonExe = (Resolve-Path -LiteralPath $Python).Path }
 if (-not (Test-Path -LiteralPath $PythonExe)) { throw 'Run setup.ps1 -WithRenderer here, or pass -Python with an existing TLDR virtual environment.' }
@@ -12,6 +12,8 @@ $occupied = Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | W
 if ($occupied) { throw 'Port 8766 or 5174 is already in use. Stop the existing isolated instance before starting another.' }
 $previousData = $env:TLDR_DATA_DIR
 $previousPort = $env:TLDR_BACKEND_PORT
+# Configuration may be shared with the original checkout; data and ports cannot.
+Import-LocalConfiguration -Path $ConfigurationFile
 $env:TLDR_DATA_DIR = $liveData
 $env:TLDR_BACKEND_PORT = '8766'
 $logDirectory = Join-Path $ProjectRoot 'artifacts\live-logs'

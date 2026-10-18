@@ -476,6 +476,8 @@ def compile_job(job):
     from .jobs import cancelled
     lesson = Lesson.objects.get(pk=job.lesson_id, course_id=job.course_id)
     definition = validate_definition(job.payload['definition'], job.course_id)
+    from .lesson_scope import check_live_definition_scope
+    check_live_definition_scope(lesson, definition)
     from .evidence import publication_gate
     if cancelled(job.id):
         raise InterruptedError('Live compilation cancelled.')
@@ -662,6 +664,11 @@ def generate_job(job):
     from .provider import generate_json
     from .prompting import render_prompt, request_metadata
     from .jobs import cancelled
+    from .models import Lesson
+    from .lesson_scope import SCOPED_LIVE_GENERATION_UNAVAILABLE
+    lesson = Lesson.objects.get(pk=job.lesson_id, course_id=job.course_id)
+    if lesson.study_scope:
+        raise ValueError(SCOPED_LIVE_GENERATION_UNAVAILABLE)
     records = list(ContentRevision.objects.filter(pk__in=job.payload['content_revision_ids'], source__course_id=job.course_id, accepted=True).select_related('source'))
     if len(records) != len(job.payload['content_revision_ids']):
         raise ValueError('Generation requires accepted content in this course.')

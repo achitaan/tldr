@@ -34,6 +34,7 @@ type Props = {
   citationTarget?: CitationTarget
   selectedRegionIds: Region['id'][]
   navigationTarget?: { sourceId: Source['id']; pageIndex: number }
+  onBeforePageChange?: () => boolean
   onReadingSelection?: (target: { sourceId: Source['id']; pageId?: SourcePage['id'] }) => void
   onToggleRegion: (regionId: Region['id']) => void
   onSourcesChange: (sources: Source[]) => void
@@ -55,6 +56,7 @@ export function SourceWorkspace({
   selectedRegionIds,
   navigationTarget,
   onReadingSelection,
+  onBeforePageChange,
   onToggleRegion,
   onSourcesChange,
   onRefresh,
@@ -281,9 +283,9 @@ export function SourceWorkspace({
         <div className={page.regions.length > 0 ? 'reading-page-shell has-regions' : 'reading-page-shell'} ref={readingScrollRef}>
           <div className="reader-toolbar">
             <div className="page-stepper" aria-label="Reading pages">
-              <button className="icon-button" type="button" aria-label="Previous page" disabled={pageIndex === 0} onClick={() => setPageIndex((value) => value - 1)}><IconArrowLeft size={18} /></button>
+              <button className="icon-button" type="button" aria-label="Previous page" disabled={pageIndex === 0} onClick={() => { if (onBeforePageChange?.() !== false) setPageIndex((value) => value - 1) }}><IconArrowLeft size={18} /></button>
               <span>Page {pageIndex + 1} of {source.pages.length}</span>
-              <button className="icon-button" type="button" aria-label="Next page" disabled={pageIndex >= source.pages.length - 1} onClick={() => setPageIndex((value) => value + 1)}><IconArrowRight size={18} /></button>
+              <button className="icon-button" type="button" aria-label="Next page" disabled={pageIndex >= source.pages.length - 1} onClick={() => { if (onBeforePageChange?.() !== false) setPageIndex((value) => value + 1) }}><IconArrowRight size={18} /></button>
             </div>
             <span className="reader-source-label">{source.kind === 'web' ? 'Web extraction' : 'Source text'}</span>
           </div>
@@ -298,17 +300,17 @@ export function SourceWorkspace({
         <div className="viewer-column">
           {source.kind === 'web' ? <div className="region-editor"><div>
             <div className="page-stepper" aria-label="Web extraction pages">
-              <button className="icon-button" type="button" aria-label="Previous extraction page" disabled={pageIndex === 0} onClick={() => setPageIndex((value) => value - 1)}><IconArrowLeft size={18} /></button>
+              <button className="icon-button" type="button" aria-label="Previous extraction page" disabled={pageIndex === 0} onClick={() => { if (onBeforePageChange?.() !== false) setPageIndex((value) => value - 1) }}><IconArrowLeft size={18} /></button>
               <span>Part {pageIndex + 1} of {source.pages.length}</span>
-              <button className="icon-button" type="button" aria-label="Next extraction page" disabled={pageIndex >= source.pages.length - 1} onClick={() => setPageIndex((value) => value + 1)}><IconArrowRight size={18} /></button>
+              <button className="icon-button" type="button" aria-label="Next extraction page" disabled={pageIndex >= source.pages.length - 1} onClick={() => { if (onBeforePageChange?.() !== false) setPageIndex((value) => value + 1) }}><IconArrowRight size={18} /></button>
             </div>
             <strong>Extracted webpage text</strong><p>{source.extraction_notes}</p><p>{source.fetched_at && `Fetched ${new Date(source.fetched_at).toLocaleString()}`}</p><p><a href={source.fetched_url || source.source_url} target="_blank" rel="noopener noreferrer">View original equations and diagrams</a>{source.original_url && <> · <a href={source.original_url} download>Download saved HTML</a></>}</p><pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{page.original_text || page.text}</pre>
           </div></div> : <>
           <div className="viewer-toolbar" aria-label="Page controls">
             <div className="page-stepper">
-              <button className="icon-button" type="button" aria-label="Previous page" disabled={pageIndex === 0} onClick={() => setPageIndex((value) => value - 1)}><IconArrowLeft size={18} /></button>
+              <button className="icon-button" type="button" aria-label="Previous page" disabled={pageIndex === 0} onClick={() => { if (onBeforePageChange?.() !== false) setPageIndex((value) => value - 1) }}><IconArrowLeft size={18} /></button>
               <span>Page {pageIndex + 1} of {source.pages.length}</span>
-              <button className="icon-button" type="button" aria-label="Next page" disabled={pageIndex >= source.pages.length - 1} onClick={() => setPageIndex((value) => value + 1)}><IconArrowRight size={18} /></button>
+              <button className="icon-button" type="button" aria-label="Next page" disabled={pageIndex >= source.pages.length - 1} onClick={() => { if (onBeforePageChange?.() !== false) setPageIndex((value) => value + 1) }}><IconArrowRight size={18} /></button>
             </div>
             <div className="button-row">
               <button className="icon-button" type="button" aria-label="Zoom out" onClick={() => setZoom((value) => Math.max(0.6, value - 0.2))}><IconZoomOut size={18} /></button>

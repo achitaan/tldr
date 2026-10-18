@@ -9,12 +9,49 @@ Base: `http://127.0.0.1:8765/api/`. JSON, trailing slashes, integer IDs. Lists a
 - `/pages/{id}/`: GET/PATCH `{text}` for OCR correction and retrieval reindex. Original extraction retained. `/regions/?course=id`: GET; POST `{page,label?,x,y,width,height,text?,confirmed?}` with normalized coordinates in [0,1], rectangle entirely inside page; PATCH/DELETE `/regions/{id}/`. Regions contain `id,page,label,x,y,width,height,text,confirmed`.
 - `/conversations/?course=id`: GET; POST `{course,title?}`. `/conversations/{id}/`: GET/PATCH title/DELETE. `/conversations/{id}/messages/`: GET ordered messages; POST `{content,region_ids?:[],context?:{revision_id,scene_id,time_seconds,object_ids:[]}}` returns HTTP 202 `{message,job}`. Fields `id,conversation,role,content,citations,context,status,created_at`. `citations` each `{page_id,source_id,source_title,page_number,quote,region_id?}`; quote must exactly occur in the supplied page/region extraction. Status pending/complete/error.
 - `/conversations/{id}/stream/?job=id`: GET SSE, accepting the browser's `Accept: text/event-stream` header. Emits `event: status` with job; `event: message` with completed persisted assistant message; `event: done` on terminal state, or `event: error` for failure/pause. Generation is buffered until validated, then delivered; no unvalidated token streaming. Reconnect/reload recovers persisted messages. Event-stream negotiation is scoped to this action; pre-stream errors keep their HTTP status and use an SSE error body when requested. Other API actions retain their normal content-negotiation rules.
-- `/lessons/?course=id`: GET; POST `{course,title,prompt,region_ids?:[]}` creates lesson and generation job; response includes `job`. `/lessons/{id}/`: GET/PATCH title/DELETE. Fields `id,course,title,created_at,revisions,jobs`. `/lessons/{id}/revisions/`: GET list; POST `{prompt,region_ids?:[]}` queues a new immutable revision, returns `{job}`. `/lessons/{id}/render/`: POST `{revision_id}` queues render, returns `{job}`.
+- `/lessons/?course=id`: GET; POST `{course,title,prompt,target_minutes?:10|15|20,region_ids?:[],study_scope?:object}` creates a separate lesson and generation job; response includes `job`. `/lessons/{id}/`: GET/PATCH title/DELETE. Fields `id,course,title,study_scope,created_at,revisions,jobs`. `/lessons/{id}/revisions/`: GET list; POST `{prompt,region_ids?:[]}` inherits the immutable lesson scope and queues a new immutable revision, returns `{job}`. `/lessons/{id}/render/`: POST `{revision_id}` queues render, returns `{job}`.
 - Revision fields: `id,lesson,number,spec,citations,teaching_plan,manifest,video_url,captions_url,transcript_url,poster_url,created_at`. `spec` is the renderer-owned validated lesson schema described below; malformed output is rejected, never executed. `teaching_plan` is separate nullable planning data, saved only on new revisions.
 - `/jobs/?course=id`: GET; `/jobs/{id}/`: GET. Fields `id,course,kind,status,progress,error,result,created_at,updated_at`. Kinds ingest/chat/lesson/render. Status queued/running/complete/failed/cancelled/paused. `/jobs/{id}/cancel/` POST; `/jobs/{id}/retry/` POST requeues failed/paused jobs only after configuration is ready. Quota errors pause generation until explicit retry; no paid/model fallback. Result includes `source_id`, `message_id`, or `revision_id` as applicable.
 - `/study-items/?course=id`: GET; POST `{course,kind,title,body?,data?,page?,lesson?}`. `/study-items/{id}/` GET/PATCH/DELETE. kind flashcard/quiz/checklist/bookmark/confusion; body text; data object (e.g. flashcard `{answer}`, quiz `{options,answer,attempts}`, checklist `{items:[{text,done}]}`), `completed` boolean. References must belong to the same course.
 - `/courses/{id}/export/`: GET ZIP with course JSON, original documents, page images, lesson specs and rendered artifacts. `/data/`: DELETE `{confirm:"DELETE ALL LOCAL DATA"}` removes all study records and media.
 - `/status/`: GET `{provider,model,generation_enabled,configuration_issues,quota_paused,ocr_available,embedding_enabled,embedding_model,worker}`. `POST /status/resume/` clears global quota pause (explicit acknowledgement to try again); does not retry paused jobs automatically.
+
+## Lecture, chapter, and page selections
+
+A nonempty `study_scope` has exactly these fields:
+
+```json
+{"source_id":12,"page_ids":[33,37],"label":"Setup and hold","kind":"chapter"}
+```
+
+`kind` is `document`, `chapter`, or `pages`. Page IDs are database identities,
+not displayed page numbers. A ready source must belong to the lesson's course;
+all selected pages must belong to that source. Select 1–200 distinct positive
+page IDs and a nonempty label of at most 240 characters. The server trims the
+label and sorts page IDs. Omission or `{}` preserves existing unscoped behavior.
+Scopes cannot change after creation, including on revision requests. A new
+request creates a new Lesson, so separate chapter videos coexist.
+
+Scoped generation keeps all selected extracted page text, limits selected
+serialized evidence to 70,000 characters and the complete provider prompt to
+120,000 characters, and never substitutes course-wide retrieval. Oversized
+selections fail with an actionable 400 asking for a chapter or smaller page
+range. Image-only pages without citable text also fail before creating a job;
+extract/correct their text first. Existing region-image citation rules remain
+unchanged. Scoped creation returns 503 without creating a Lesson or Job while
+the approved provider is unavailable. Jobs freeze and independently revalidate
+the boundary, including manually saved citations and compatible paused context.
+
+`POST /courses/{id}/live-lessons/` accepts `{title,study_scope?}` for local blank
+live drafts without contacting a provider. Manual live definitions and compilation
+must keep content blocks inside that scope. The older `/lessons/{id}/live-generate/`
+endpoint accepts whole content revisions and therefore returns 409 for scoped
+lessons before any provider call; use the selected-page video workflow or author
+a bounded live draft. Unscoped reviewed-reference generation retains its contract.
+
+Migration `0013_lesson_study_scope` adds one JSON field defaulting to `{}`;
+existing sources, Notes and lesson revisions are unchanged. Reversing it to
+`0012_youtube` drops newly saved scope metadata: back up the database first.
 
 ## Generation configuration
 

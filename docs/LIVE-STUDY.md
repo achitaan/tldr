@@ -93,7 +93,7 @@ The new generation endpoint proposes a reviewed-evidence plan, then a pending sc
 {"goal":"Explain interval containment","content_revision_ids":[1,2],"model_kind":"timing_interval"}
 ```
 
-The existing provider must already be configured and permitted. The job result contains a pending definition, proposed evidence map, prompt/request hashes and coverage information. Review it in the Script editor, save its evidence snapshot and record an actual human decision, then compile through the same path as authored examples. The endpoint returns 503 while generation is unavailable. Provider-backed generation has an API entry point; the UI currently exposes local authoring and compilation.
+The existing provider must already be configured and permitted. The job result contains a pending definition, proposed evidence map, prompt/request hashes and coverage information. Review it in the Script editor, save its evidence snapshot and record an actual human decision, then compile through the same path as authored examples. The endpoint returns 503 while generation is unavailable. For lessons with a persisted study_scope, it instead returns 409 before contacting a provider because the whole-revision API cannot express block-level boundaries. The normal Lessons UI now exposes selected-page legacy video proposals, with explicit provider consent and a separate storyboard review/render step; local live authoring and compilation remain available.
 
 This release bounds generation to manually selected accepted evidence and two model families. Automatic broad-course prerequisite discovery, automatic reconciliation of textbook disagreements, more scene families, and long generated lessons remain future work. Mocked provider tests establish the contract; they do not establish generated teaching quality.
 
@@ -106,3 +106,44 @@ Human listening, learning efficacy, real provider quality, and operating-system 
 ## Consolidated navigation and portrait Shorts
 
 The study reader now appears under Notes and Lessons. The existing live lesson format and landscape exporter remain supported. Course Shorts use a separate immutable revision format and portrait compiler; see [Shorts](SHORTS.md).
+
+
+## Selecting material and reading math Notes
+
+Notes and Lessons share a source plus document, selected-page, or named chapter
+range. Sidebar page clicks choose the exact saved page ID. The lesson picker
+shows videos linked to this material, including existing explicit citations or
+live content bindings; **All course lessons** exposes the complete library.
+Generation creates separate lessons instead of replacing a course-level video.
+**New blank lesson** remains a separate local authoring action.
+
+Notes prefer an accepted revision covering the selection and display explicit
+coverage counts. Missing pages show their original extraction and saved page
+images. In particular, the Mathematics LaTeX sample has no accepted revision;
+its existing derivative/fraction/matrix equations are now safely rendered from
+the original source. Displaying them does not accept a transcription or verify
+their mathematical truth. Pending corrections stay pending. Scoped edits retain
+the full canonical revision, and page navigation asks before discarding edits.
+
+Choose **Generate video** for the visible selection. The configured provider
+must be ready, and the selected excerpts are sent only after explicit consent.
+Current standalone legacy targets are 10, 15 or 20 minutes; those are requested
+durations, not a promise of complete coverage or a reason to pad narration.
+A provider returns a draft storyboard; review it before rendering. Short authored
+live examples and portrait Shorts keep their existing separate pipelines.
+
+The isolated launcher now loads an existing local configuration through the
+literal allowlisted parser. Pass `-ConfigurationFile` when using the original
+checkout's settings; it forces the isolated database/media directory and port
+after importing configuration. It never copies or logs credentials or fills in
+billing/data-use acknowledgements. For this installation:
+
+```powershell
+.\scripts\start-live.ps1 -Python 'C:\Users\Achita\Documents\ChatGPT\tldr\backend\.venv\Scripts\python.exe' -ConfigurationFile 'C:\Users\Achita\Documents\ChatGPT\tldr\.env.local'
+```
+
+After restarting, `/api/status/` reports generation enabled with the existing
+Gemini configuration, a healthy worker and a ready renderer. A model metadata
+request succeeded; no real lesson proposal or provider-quality trial was made.
+The generation panel and Activity show actual configuration or quota failures.
+See [API](API.md) for immutable scope and payload limits.

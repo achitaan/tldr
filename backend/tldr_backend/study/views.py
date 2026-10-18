@@ -427,6 +427,16 @@ class LessonViewSet(ScopedViewSet):
     queryset=Lesson.objects.all().order_by('id')
     serializer_class=LessonSerializer
     http_method_names=['get','post','patch','delete','head','options']
+    def _check_scope(self, scope, course_id, regions=(), context=None):
+        if not scope:
+            return
+        from .lesson_scope import scope_evidence, check_scope_context
+        try:
+            scope_evidence(scope, course_id, regions)
+            check_scope_context(scope, course_id, context or {})
+        except ValueError as exc:
+            raise serializers.ValidationError({'study_scope': str(exc)}) from exc
+
     def create(self,request):
         serializer=self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -437,14 +447,28 @@ class LessonViewSet(ScopedViewSet):
         minutes=target_minutes(request.data)
         if purpose=='followup' and not context:
             raise serializers.ValidationError('A follow-up clip requires a selected lesson moment.')
+        scope=serializer.validated_data.get('study_scope', {})
+        self._check_scope(scope, serializer.validated_data['course'].pk, regions, context)
+        if scope and not configuration()['generation_enabled']:
+            return Response({'detail':'Generation is unavailable. Configure the existing approved provider before creating a scoped lesson.'},status=503)
         with transaction.atomic():
             lesson=serializer.save()
-            job=Job.objects.create(course=lesson.course,lesson=lesson,kind='lesson',payload={'prompt':prompt,'region_ids':regions,'target_minutes':minutes,'purpose':purpose,'context':context})
+            job=Job.objects.create(course=lesson.course,lesson=lesson,kind='lesson',payload={'prompt':prompt,'region_ids':regions,'target_minutes':minutes,'purpose':purpose,'context':context,**({'study_scope':scope} if scope else {})})
         return Response(LessonSerializer(lesson).data | {'job':JobSerializer(job).data},status=201)
     @action(detail=True,methods=['get','post'])
     def revisions(self,request,pk=None):
         lesson=self.get_object()
         if request.method=='GET': return Response(RevisionSerializer(lesson.revisions.all(),many=True).data)
+        scope=lesson.study_scope
+        if 'study_scope' in request.data:
+            from .lesson_scope import normalize_scope
+            try:
+                requested_scope=normalize_scope(request.data['study_scope'], lesson.course_id)
+            except ValueError as exc:
+                raise serializers.ValidationError({'study_scope':str(exc)}) from exc
+            if requested_scope != scope:
+                raise serializers.ValidationError({'study_scope':'study_scope cannot change after lesson creation.'})
+        self._check_scope(scope, lesson.course_id)
         if 'spec' not in request.data and request.data.get('teaching_plan') is not None:
             raise serializers.ValidationError({'teaching_plan':'A teaching plan can only be saved with a storyboard spec.'})
         if 'spec' in request.data:
@@ -460,11 +484,14 @@ class LessonViewSet(ScopedViewSet):
             try:
                 spec=validate_lesson(request.data['spec'])
                 citations=request.data.get('citations',[])
+                if scope:
+                    from .lesson_scope import check_scope_citations
+                    check_scope_citations(scope, citations)
                 if not isinstance(citations,list) or len(citations)>30: raise ValueError('Invalid citations.')
                 evidence=[]
                 for cite in citations:
                     if not isinstance(cite,dict): raise ValueError('Invalid citation.')
-                    page=get_object_or_404(Page,pk=integer(cite.get('page_id')),source__course=lesson.course)
+                    page=get_object_or_404(Page.objects.select_related('source'),pk=integer(cite.get('page_id')),source__course=lesson.course)
                     region=get_object_or_404(Region,pk=integer(cite['region_id']),page=page) if cite.get('region_id') else None
                     evidence.append({'page_id':page.id,'source_id':page.source_id,'source_title':page.source.title,'page_number':page.number,'text':region.text if region else page.text,**({'region_id':region.id,'image_supplied':bool(page.image)} if region else {})})
                 citations=validate_citations(citations,evidence)
@@ -490,7 +517,10 @@ class LessonViewSet(ScopedViewSet):
         minutes=target_minutes(request.data)
         if purpose=='followup':
             raise serializers.ValidationError('Create a separate lesson for a follow-up clip.')
-        job=Job.objects.create(course=lesson.course,lesson=lesson,kind='lesson',payload={'prompt':prompt,'region_ids':regions,'target_minutes':minutes,'purpose':purpose,'context':context})
+        self._check_scope(scope, lesson.course_id, regions, context)
+        if scope and not configuration()['generation_enabled']:
+            return Response({'detail':'Generation is unavailable. Configure the existing approved provider before generating a scoped revision.'},status=503)
+        job=Job.objects.create(course=lesson.course,lesson=lesson,kind='lesson',payload={'prompt':prompt,'region_ids':regions,'target_minutes':minutes,'purpose':purpose,'context':context,**({'study_scope':scope} if scope else {})})
         return Response({'job':JobSerializer(job).data},status=202)
     @action(detail=True,methods=['post'])
     def render(self,request,pk=None):

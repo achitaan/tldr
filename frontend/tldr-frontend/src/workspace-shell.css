@@ -90,3 +90,28 @@
 
 /* Keep diagram semantics readable independently of the control theme. */
 .app-shell .study-diagram { --study-accent: #5b9bff; }
+.source-scope-picker { display:flex; flex:1 1 100%; flex-wrap:wrap; align-items:flex-end; gap:.65rem; min-width:0; }
+.source-scope-picker>label { flex:1 1 200px; min-width:0; }
+.source-page-range { display:flex; flex:1 1 100%; flex-wrap:wrap; align-items:flex-end; gap:.65rem; }
+.source-page-range label { flex:1 1 85px; min-width:0; }
+.source-page-range input { width:100%; min-width:0; box-sizing:border-box; padding:.55rem; color:var(--ink); background:var(--surface); border:1px solid var(--line-strong); border-radius:var(--radius-control); }
+.lesson-unified-toolbar { flex-wrap:wrap; }
+.lesson-generation-panel { margin:1rem; padding:1rem; display:grid; gap:.85rem; border:1px solid var(--line); background:var(--surface); border-radius:var(--radius-control); }
+.lesson-generation-panel>header { display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; }
+.lesson-generation-panel h2 { margin:0; font-family:var(--font-reading); font-weight:400; }
+.lesson-generation-panel p { margin:.3rem 0; color:var(--muted); }
+.lesson-generation-panel>label { display:grid; gap:.35rem; min-width:0; }
+.lesson-generation-panel input,.lesson-generation-panel textarea,.lesson-generation-panel select { width:100%; min-width:0; padding:.65rem; box-sizing:border-box; color:var(--ink); background:var(--paper); border:1px solid var(--line-strong); border-radius:var(--radius-control); font:inherit; }
+.lesson-generation-panel .generation-consent { display:flex; align-items:flex-start; gap:.65rem; }
+.lesson-generation-panel input[type=checkbox] { width:auto; }
+.generation-selection { display:grid; gap:.35rem; padding:.75rem; background:var(--paper); border:1px solid var(--line); }
+.generation-selection span { font-size:.8rem; color:var(--muted); }
+.generation-unavailable { padding:.85rem; background:var(--paper); border:1px solid var(--line); }
+.generation-unavailable ul { padding-left:1.2rem; }
+.generation-status-note { margin:1rem; padding:.8rem; border:1px solid var(--line); font-size:.82rem; color:var(--muted); }
+@media(max-width:640px) { .lesson-generation-panel>header { flex-wrap:wrap; } .source-scope-picker>label { flex-basis:100%; } }
+.app-shell .unified-toolbar { flex-wrap:wrap; align-items:flex-end; }
+.app-shell .unified-toolbar .source-scope-picker { flex-basis:100%; }
+.app-shell .unified-toolbar .source-scope-picker>label { display:grid; gap:.3rem; color:var(--muted); font-size:.75rem; }
+.app-shell .unified-toolbar .source-scope-picker select { min-width:0; width:100%; box-sizing:border-box; }
+.app-shell .notes-view .source-mode-switch { margin-left:auto; }

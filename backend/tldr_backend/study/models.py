@@ -60,6 +60,7 @@ class Message(models.Model):
         ordering = ['id']
 
 class Lesson(models.Model):
+    study_scope = models.JSONField(default=dict, blank=True)
     course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='lessons')
     title = models.CharField(max_length=240)
     created_at = models.DateTimeField(auto_now_add=True)

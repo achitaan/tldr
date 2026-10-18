@@ -261,12 +261,20 @@ export type LessonRevision = {
   created_at?: string
 }
 
+export type LessonStudyScope = {
+  source_id: number
+  page_ids: number[]
+  label: string
+  kind: 'document' | 'chapter' | 'pages'
+}
+
 export type Lesson = {
   id: Id
   course: Id
   title: string
   created_at?: string
   revisions: LessonRevision[]
+  study_scope?: LessonStudyScope | Record<string, never>
   jobs?: Job[]
 }
 

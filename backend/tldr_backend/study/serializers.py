@@ -91,11 +91,26 @@ class JobSerializer(serializers.ModelSerializer):
         fields = ['id','course','lesson','kind','status','progress','error','result','created_at','updated_at']
 
 class LessonSerializer(serializers.ModelSerializer):
+    def validate(self, attrs):
+        from .lesson_scope import normalize_scope, scope_evidence
+        course = attrs.get('course', getattr(self.instance, 'course', None))
+        try:
+            scope = normalize_scope(attrs.get('study_scope', getattr(self.instance, 'study_scope', {})), course.pk)
+            if self.instance and scope != self.instance.study_scope:
+                raise ValueError('study_scope cannot change after lesson creation.')
+            if scope and not self.instance:
+                scope_evidence(scope, course.pk)
+        except ValueError as exc:
+            raise serializers.ValidationError({'study_scope': str(exc)}) from exc
+        if 'study_scope' in attrs or not self.instance:
+            attrs['study_scope'] = scope
+        return attrs
+
     revisions = RevisionSerializer(many=True,read_only=True)
     jobs = JobSerializer(many=True,read_only=True)
     class Meta:
         model = Lesson
-        fields = ['id','course','title','created_at','revisions','jobs']
+        fields = ['id','course','title','study_scope','created_at','revisions','jobs']
     def validate_course(self,value):
         if self.instance and value.id != self.instance.course_id:
             raise serializers.ValidationError('Course cannot change.')

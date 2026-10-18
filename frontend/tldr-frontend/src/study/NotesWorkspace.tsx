@@ -4,7 +4,9 @@ import { studyApi } from './api'
 import { evaluate, stableTimeForSegment } from './model'
 import { StudyDiagram } from './StudyDiagram'
 import { ModelControls } from './LiveLessonPlayer'
+import { blockIsInScope, documentCoveredPages, latestAcceptedRevisionForScope, missingPagesForDocument, pageForBlock, sourcePagesInScope } from './notesScope'
 import type { ContentBlock, ContentDocument, ContentRevision, LiveRevision, SourcePageSummary, SourceSummary, StudyJob } from './types'
+import './NotesWorkspace.css'
 
 type Props = {
   source?: SourceSummary
@@ -16,9 +18,12 @@ type Props = {
   onDirtyChange?: (dirty: boolean) => void
   onMakeShorts?: (revision: ContentRevision) => void
   focusRevisionId?: number
+  pageIds?: number[]
+  scopeLabel?: string
+  onOpenOriginal?: () => void
 }
 
-export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onRevisionChange, onDirtyChange, onMakeShorts, focusRevisionId }: Props) {
+export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onRevisionChange, onDirtyChange, onMakeShorts, focusRevisionId, pageIds, scopeLabel, onOpenOriginal }: Props) {
   const headingId = useId()
   const [revisions, setRevisions] = useState<ContentRevision[]>([])
   const [revisionId, setRevisionId] = useState<number>()
@@ -26,37 +31,66 @@ export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onR
   const [isProposal, setIsProposal] = useState(false)
   const [editing, setEditing] = useState(false)
   const [compare, setCompare] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [loadedSourceId, setLoadedSourceId] = useState<number>()
   const [busy, setBusy] = useState<'save' | 'accept' | 'extract'>()
   const [error, setError] = useState<string>()
   const [popoutBlock, setPopoutBlock] = useState<string>()
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const [appliedSelectionKey, setAppliedSelectionKey] = useState<string>()
 
   const sourceId = source?.id
+  const pageKey = pageIds === undefined ? 'all' : pageIds.join(',')
+  const sourcePagesKey = source?.pages?.map((page) => `${page.id}:${page.number}`).join(',') ?? 'no-pages'
+  const selectionKey = `${sourceId ?? 'none'}:${pageKey}:${focusRevisionId ?? 'latest'}:${sourcePagesKey}`
+  const viewKey = `${selectionKey}:${revisionId ?? 'fallback'}:${isProposal ? 'proposal' : 'revision'}`
+  const currentSourceId = useRef(sourceId)
+  const currentViewKey = useRef(viewKey)
+  const currentDocument = useRef(document)
+  currentSourceId.current = sourceId
+  currentViewKey.current = viewKey
+  currentDocument.current = document
   useEffect(() => {
     if (sourceId === undefined) {
       setRevisions([])
       setRevisionId(undefined)
       setDocument(undefined)
       setIsProposal(false)
+      setLoading(false)
+      setLoadedSourceId(undefined)
+      setAppliedSelectionKey(undefined)
       return
     }
     const controller = new AbortController()
+    let active = true
+    setLoading(true)
+    setLoadedSourceId(undefined)
     setError(undefined)
     setRevisions([])
     setRevisionId(undefined)
     setDocument(undefined)
     setIsProposal(false)
     studyApi.contentRevisions(sourceId, controller.signal).then((items) => {
+      if (!active) return
       setRevisions(items)
-      const accepted = [...items].filter((item) => item.accepted).sort((a, b) => b.number - a.number)[0]
-      setRevisionId(accepted?.id)
-      setDocument(accepted ? structuredClone(accepted.document) : undefined)
-      setIsProposal(false)
     }).catch((nextError) => {
       if (!controller.signal.aborted && nextError instanceof Error && nextError.name !== 'AbortError') setError(nextError.message)
+    }).finally(() => {
+      if (active) { setLoadedSourceId(sourceId); setLoading(false) }
     })
-    return () => controller.abort()
+    return () => { active = false; controller.abort() }
   }, [sourceId])
+
+  useEffect(() => {
+    if (loading || sourceId === undefined || loadedSourceId !== sourceId || appliedSelectionKey === selectionKey) return
+    const focused = focusRevisionId === undefined ? undefined : revisions.find((item) => item.id === focusRevisionId)
+    const next = focused ?? latestAcceptedRevisionForScope(revisions, source?.pages, pageIds)
+    setRevisionId(next?.id)
+    setDocument(next ? structuredClone(next.document) : undefined)
+    setIsProposal(false)
+    setEditing(false)
+    setAppliedSelectionKey(selectionKey)
+  }, [appliedSelectionKey, focusRevisionId, loadedSourceId, loading, pageIds, revisions, selectionKey, source?.pages, sourceId])
 
   const revision = revisions.find((item) => item.id === revisionId)
   const pendingCount = revisions.filter((item) => !item.accepted).length
@@ -64,12 +98,6 @@ export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onR
   useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
   useEffect(() => { onRevisionChange?.(isProposal ? undefined : revision) }, [isProposal, onRevisionChange, revision])
-  useEffect(() => {
-    if (focusRevisionId === revisionId || focusRevisionId === undefined || !revisions.some((item) => item.id === focusRevisionId)) return
-    selectRevision(focusRevisionId)
-  // selectRevision intentionally reads the current revision list.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [focusRevisionId, revisions])
   const selectRevision = (id: number) => {
     const next = revisions.find((item) => item.id === id)
     setRevisionId(id)
@@ -79,17 +107,32 @@ export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onR
     window.requestAnimationFrame(() => headingRef.current?.focus())
   }
 
+  const scopedPages = sourcePagesInScope(source?.pages, pageIds)
+  const visibleBlocks = document?.blocks.map((block, index) => ({ block, index })).filter(({ block }) => blockIsInScope(block, source?.pages, pageIds)) ?? []
+  const coveredPages = document ? documentCoveredPages(document, source?.pages, pageIds) : []
+  const missingPages = missingPagesForDocument(document, source?.pages, pageIds)
+  const selectionPending = Boolean(source && (loading || loadedSourceId !== sourceId || appliedSelectionKey !== selectionKey))
+
   const createRevision = async (accept: boolean) => {
     if (!source || !document) return
+    const requestSourceId = source.id
+    const requestViewKey = currentViewKey.current
+    const requestDocument = document
     setBusy(accept ? 'accept' : 'save')
     try {
       const created = await studyApi.saveContentRevision(source.id, { base_revision_id: revision?.id ?? null, document, accept })
-      setRevisions((items) => [created, ...items])
-      setRevisionId(created.id)
-      setDocument(structuredClone(created.document))
-      setIsProposal(false)
-      setEditing(false)
-      onNotice(accept ? `Revision ${created.number} accepted for grounded search.` : `Correction saved as revision ${created.number}.`)
+      const sameSource = currentSourceId.current === requestSourceId
+      const sameView = sameSource && currentViewKey.current === requestViewKey && currentDocument.current === requestDocument
+      if (sameSource) setRevisions((items) => [created, ...items])
+      if (sameView) {
+        setRevisionId(created.id)
+        setDocument(structuredClone(created.document))
+        setIsProposal(false)
+        setEditing(false)
+      }
+      onNotice(sameView
+        ? accept ? `Revision ${created.number} accepted for grounded search.` : `Correction saved as revision ${created.number}.`
+        : `Revision ${created.number} was saved, but the notes view changed before the response returned.`)
     } catch (nextError) {
       onNotice(nextError instanceof Error ? nextError.message : 'The content revision could not be saved.')
     } finally {
@@ -99,13 +142,19 @@ export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onR
 
   const extract = async () => {
     if (!source) return
+    const requestViewKey = currentViewKey.current
+    const requestDocument = document
     setBusy('extract')
     try {
       const result = await studyApi.extractContent(source.id)
-      setDocument(structuredClone(result.document))
-      setIsProposal(true)
-      setEditing(true)
-      onNotice(result.warnings.length ? `Extraction proposal loaded for review. ${result.warnings.join(' ')}` : 'Extraction proposal loaded. Review it, then save a correction or accept it as a new revision.')
+      if (currentViewKey.current === requestViewKey && currentDocument.current === requestDocument) {
+        setDocument(structuredClone(result.document))
+        setIsProposal(true)
+        setEditing(true)
+        onNotice(result.warnings.length ? `Extraction proposal loaded for review. ${result.warnings.join(' ')}` : 'Extraction proposal loaded. Review it, then save a correction or accept it as a new revision.')
+      } else {
+        onNotice('Extraction finished, but the notes view changed before the response returned.')
+      }
     } catch (nextError) {
       onNotice(nextError instanceof Error ? nextError.message : 'Structured extraction could not start.')
     } finally {
@@ -114,12 +163,14 @@ export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onR
   }
 
   if (!source) return <EmptyNotes title="Choose a source" detail="Select a course source to read or correct its structured notes." />
+  if (selectionPending) return <section className="study-loading" aria-busy="true"><span /><span /><span /><p>Loading notes for {scopeLabel?.toLowerCase() || 'this scope'}…</p></section>
   if (error) return <EmptyNotes title="Notes could not be loaded" detail={error} />
   if (!document) return (
     <section className="notes-empty">
-      <span className="study-eyebrow">Original source fallback</span><h2>{source.title}</h2>
-      <p>{pendingCount ? `${pendingCount} structured revision${pendingCount === 1 ? ' is' : 's are'} pending review. Notes continue to show the original source until a revision is accepted.` : 'This source has no accepted structured notes yet.'}</p>
-      <OriginalFallback source={source} />
+      <span className="study-eyebrow">{scopeLabel ? `${scopeLabel} · ` : ''}Original source fallback</span><h2>{source.title}</h2>
+      <p>{revisions.some((item) => item.accepted) ? 'No accepted structured notes cover this scope. The original source is shown instead.' : pendingCount ? `${pendingCount} structured revision${pendingCount === 1 ? ' is' : 's are'} pending review. Notes continue to show the original source until a revision is accepted.` : 'This source has no accepted structured notes yet.'}</p>
+      <OriginalAction source={source} onOpenOriginal={onOpenOriginal} />
+      <OriginalFallback pages={scopedPages} />
       {pendingCount > 0 && <label className="pending-revision-select">Review pending revision<select defaultValue="" onChange={(event) => { if (event.target.value) selectRevision(Number(event.target.value)) }}><option value="">Choose a revision</option>{[...revisions].filter((item) => !item.accepted).sort((a, b) => b.number - a.number).map((item) => <option key={item.id} value={item.id}>v{item.number} · pending</option>)}</select></label>}
       <button className="study-button primary" type="button" disabled={Boolean(busy)} onClick={() => void extract()}>{busy === 'extract' ? 'Starting…' : pendingCount ? 'Extract another proposal' : 'Extract a proposal'}</button>
     </section>
@@ -128,12 +179,12 @@ export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onR
   return (
     <section className="notes-workspace" aria-labelledby={headingId}>
       <header className="notes-toolbar">
-        <div><span className="study-eyebrow">Structured notes</span><h2 id={headingId} ref={headingRef} tabIndex={-1}>{document.title || source.title}</h2><p>{!isProposal && revision ? `Revision ${revision.number} · ${revision.accepted ? 'Accepted' : 'Awaiting review'} · source digest ${revision.source_digest.slice(0, 12)}${pendingCount ? ` · ${pendingCount} pending` : ''}` : `Unsaved extraction proposal · review required${revision ? ` · based on revision ${revision.number}` : ''}`}</p></div>
+        <div><span className="study-eyebrow">{scopeLabel ? `${scopeLabel} · ` : ''}Structured notes</span><h2 id={headingId} ref={headingRef} tabIndex={-1}>{document.title || source.title}</h2><p>{!isProposal && revision ? `Revision ${revision.number} · ${revision.accepted ? 'Accepted' : 'Awaiting review'} · source digest ${revision.source_digest.slice(0, 12)}${pendingCount ? ` · ${pendingCount} pending` : ''}` : `Unsaved extraction proposal · review required${revision ? ` · based on revision ${revision.number}` : ''}`}</p>{scopedPages.length > 0 && <p className="notes-coverage">Structured notes cover {coveredPages.length} of {scopedPages.length} source page{scopedPages.length === 1 ? '' : 's'}.{missingPages.length ? ' Original source is shown for the remainder.' : ''}</p>}</div>
         <div className="study-actions">
           {!isProposal && revision && <label>Revision<select value={revision.id} onChange={(event) => selectRevision(Number(event.target.value))}>{[...revisions].sort((a, b) => b.number - a.number).map((item) => <option key={item.id} value={item.id}>v{item.number} · {item.accepted ? 'accepted' : item.document.blocks.some((block) => block.review === 'uncertain') ? 'uncertain' : 'pending'}</option>)}</select></label>}
           {isProposal && <button className="study-button" type="button" onClick={() => { if (revision) selectRevision(revision.id); else { setDocument(undefined); setIsProposal(false) } }}>Discard proposal</button>}
           {!isProposal && revision?.accepted && onMakeShorts && <button className="study-button primary" type="button" onClick={() => onMakeShorts(revision)}>Make Shorts</button>}
-          <details className="notes-authoring-actions"><summary className="study-button">Notes actions</summary><div><button className="study-button" type="button" aria-pressed={compare} onClick={() => setCompare((value) => !value)}>{compare ? 'Hide original' : 'Compare original'}</button><button className="study-button" type="button" aria-pressed={editing} onClick={() => setEditing((value) => !value)}>{editing ? 'Read preview' : 'Correct notes'}</button>{!isProposal && revision && <a className="study-button" href={studyApi.contentTexUrl(revision.id)} download>Export TeX</a>}<button className="study-button" type="button" disabled={Boolean(busy)} onClick={() => void extract()}>{busy === 'extract' ? 'Extracting…' : 'Extract proposal'}</button></div></details>
+          <details className="notes-authoring-actions"><summary className="study-button">Notes actions</summary><div><OriginalAction source={source} onOpenOriginal={onOpenOriginal} /><button className="study-button" type="button" aria-pressed={compare} onClick={() => setCompare((value) => !value)}>{compare ? 'Hide original' : 'Compare original'}</button><button className="study-button" type="button" aria-pressed={editing} onClick={() => setEditing((value) => !value)}>{editing ? 'Read preview' : 'Correct notes'}</button>{!isProposal && revision && <a className="study-button" href={studyApi.contentTexUrl(revision.id)} download>Export TeX</a>}<button className="study-button" type="button" disabled={Boolean(busy)} onClick={() => void extract()}>{busy === 'extract' ? 'Extracting…' : 'Extract proposal'}</button></div></details>
         </div>
       </header>
       <div className={compare ? 'notes-reader compare' : 'notes-reader'}>
@@ -141,22 +192,23 @@ export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onR
           <div className="notes-title-editor">
             {editing ? <label>Document title<input value={document.title} onChange={(event) => setDocument({ ...document, title: event.target.value })} /></label> : null}
           </div>
-          {document.blocks.map((block, index) => (
+          {visibleBlocks.map(({ block, index }) => (
             <NoteBlock
               key={`${isProposal ? 'proposal' : revision?.id ?? 'unsaved'}-${block.id}`}
               block={block}
               editing={editing}
               revision={isProposal ? undefined : revision}
               liveRevision={liveRevision}
-              page={source.pages?.find((page) => String(page.id) === String(block.page_id))}
+              page={pageForBlock(block, source.pages)}
               onChange={(next) => setDocument({ ...document, blocks: document.blocks.map((item, itemIndex) => itemIndex === index ? next : item) })}
               onPopout={() => setPopoutBlock(block.id)}
               onNavigate={onNavigate}
             />
           ))}
-          {!document.blocks.length && <p className="notes-placeholder">This revision contains no blocks.</p>}
+          {!visibleBlocks.length && !missingPages.length && <p className="notes-placeholder">This revision contains no blocks for this scope.</p>}
+          {missingPages.length > 0 && <section className="notes-fallback-section" aria-labelledby={`${headingId}-fallback`}><h3 id={`${headingId}-fallback`}>Original pages without structured notes</h3><OriginalFallback pages={missingPages} /></section>}
         </main>
-        {compare && <OriginalColumn source={source} document={document} />}
+        {compare && <OriginalColumn source={source} document={{ ...document, blocks: visibleBlocks.map(({ block }) => block) }} pages={scopedPages} />}
       </div>
       {editing && <footer className="notes-savebar"><p>Corrections create an immutable child revision. Acceptance also updates the separate grounded-search projection.</p><div className="study-actions"><button className="study-button" type="button" disabled={Boolean(busy)} onClick={() => void createRevision(false)}>{busy === 'save' ? 'Saving…' : 'Save correction'}</button><button className="study-button primary" type="button" disabled={Boolean(busy)} onClick={() => void createRevision(true)}>{busy === 'accept' ? 'Accepting…' : 'Save and accept'}</button></div></footer>}
       {popoutBlock && liveRevision && revision && !isProposal && <BoundVisual revision={revision} blockId={popoutBlock} liveRevision={liveRevision} popout onClose={() => setPopoutBlock(undefined)} />}
@@ -252,13 +304,26 @@ function withBlockBody(block: ContentBlock, body: string): ContentBlock {
   return { ...block, steps: value }
 }
 
-function OriginalColumn({ source, document }: { source: SourceSummary; document: ContentDocument }) {
-  const pages = useMemo(() => [...new Set(document.blocks.map((block) => String(block.page_id)))], [document])
-  return <aside className="notes-original" aria-label="Original extraction comparison"><div className="notes-original-heading"><span className="study-eyebrow">Original comparison</span><h3>{source.title}</h3>{(source.original_url || source.source_url) && <a href={source.original_url || source.source_url} target="_blank" rel="noreferrer">Open original source</a>}</div>{pages.map((pageId) => { const page = source.pages?.find((item) => String(item.id) === pageId || String(item.number) === pageId); const raw = document.blocks.filter((block) => String(block.page_id) === pageId).map((block) => block.raw).join('\n\n'); return <section key={pageId}><h4>Page {page?.number ?? pageId}</h4><pre>{page?.original_text || page?.text || raw || 'Original text is unavailable.'}</pre></section> })}</aside>
+function OriginalColumn({ source, document, pages }: { source: SourceSummary; document: ContentDocument; pages: SourcePageSummary[] }) {
+  const fallbackPageIds = useMemo(() => [...new Set(document.blocks.map((block) => String(block.page_id)))], [document])
+  const visiblePages = pages.length ? pages : fallbackPageIds.map((pageId) => source.pages?.find((item) => String(item.id) === pageId || String(item.number) === pageId)).filter((page): page is SourcePageSummary => Boolean(page))
+  return <aside className="notes-original" aria-label="Original extraction comparison"><div className="notes-original-heading"><span className="study-eyebrow">Original comparison</span><h3>{source.title}</h3>{(source.original_url || source.source_url) && <a href={source.original_url || source.source_url} target="_blank" rel="noreferrer">Open original source</a>}</div>{visiblePages.map((page) => { const raw = document.blocks.filter((block) => String(block.page_id) === String(page.id) || String(block.page_id) === String(page.number)).map((block) => block.raw).join('\n\n'); return <section key={page.id}><h4>Page {page.number}</h4><OriginalPageContent page={page} fallbackText={raw} /></section> })}</aside>
 }
 
-function OriginalFallback({ source }: { source: SourceSummary }) {
-  return <div className="notes-original-fallback" aria-label="Original source text">{source.pages?.length ? source.pages.map((page) => <section key={page.id}><h3>Page {page.number}</h3><MathText text={page.original_text || page.text || 'Original text is unavailable.'} /></section>) : <p>Original text is still being prepared.</p>}</div>
+function OriginalFallback({ pages }: { pages: SourcePageSummary[] }) {
+  return <div className="notes-original-fallback" aria-label="Original source content">{pages.length ? pages.map((page) => <section key={page.id}><h3>Page {page.number}</h3><OriginalPageContent page={page} /></section>) : <p>Original text is still being prepared.</p>}</div>
+}
+
+export function OriginalPageContent({ page, fallbackText = '' }: { page: SourcePageSummary; fallbackText?: string }) {
+  const text = page.original_text || page.text || fallbackText
+  const paragraphs = text.trim() ? text.trim().split(/\n\s*\n/) : []
+  return <div className="notes-original-page">{page.image_url && <figure><img src={page.image_url} alt={`Original page ${page.number}`} loading="lazy" /><figcaption>Original page {page.number}</figcaption></figure>}{paragraphs.length ? paragraphs.map((paragraph, index) => <p key={`${page.id}-${index}`}><MathText text={paragraph} /></p>) : <p>Original text is unavailable for this page.</p>}</div>
+}
+
+function OriginalAction({ source, onOpenOriginal }: { source: SourceSummary; onOpenOriginal?: () => void }) {
+  if (onOpenOriginal) return <button className="study-button" type="button" onClick={onOpenOriginal}>Open original</button>
+  const href = source.original_url || source.source_url
+  return href ? <a className="study-button" href={href} target="_blank" rel="noopener noreferrer">Open original</a> : null
 }
 
 function BoundVisual({ revision, blockId, liveRevision, popout = false, onPopout, onClose, onNavigate }: { revision: ContentRevision; blockId: string; liveRevision: LiveRevision; popout?: boolean; onPopout?: () => void; onClose?: () => void; onNavigate?: (binding: { revisionId: number; segmentId: string }) => void }) {

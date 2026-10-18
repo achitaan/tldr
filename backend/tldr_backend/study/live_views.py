@@ -34,9 +34,13 @@ def _revision(revision_id):
 @api_view(['POST'])
 def create_lesson(request, course_id):
     course = get_object_or_404(Course, pk=course_id)
-    _checked(_closed, request.data, {'title'}, 'request')
+    fields = {'title', 'study_scope'} if 'study_scope' in request.data else {'title'}
+    _checked(_closed, request.data, fields, 'request')
     title = _checked(_text, request.data['title'], 'title', 240)
-    lesson = Lesson.objects.create(course=course, title=title)
+    serializer = LessonSerializer(data={'course': course.id, 'title': title,
+                                        'study_scope': request.data.get('study_scope', {})})
+    serializer.is_valid(raise_exception=True)
+    lesson = serializer.save()
     return Response(LessonSerializer(lesson).data, status=201)
 
 
@@ -51,6 +55,8 @@ def draft(request, lesson_id):
     if base is not None:
         _checked(_integer, base, 'base_version')
     definition = _definition(request.data['definition'], lesson.course_id, require_review=False)
+    from .lesson_scope import check_live_definition_scope
+    _checked(check_live_definition_scope, lesson, definition)
     with transaction.atomic():
         Lesson.objects.select_for_update().get(pk=lesson.pk)
         record = LiveDraft.objects.filter(lesson=lesson).first()
@@ -70,7 +76,9 @@ def validate(request, lesson_id):
     lesson = get_object_or_404(Lesson, pk=lesson_id)
     try:
         _closed(request.data, {'definition'}, 'request')
-        validate_definition(request.data['definition'], lesson.course_id)
+        definition = validate_definition(request.data['definition'], lesson.course_id)
+        from .lesson_scope import check_live_definition_scope
+        check_live_definition_scope(lesson, definition)
     except (ValueError, TypeError, KeyError) as exc:
         return Response({'valid': False, 'issues': [str(exc)]})
     return Response({'valid': True, 'issues': []})
@@ -87,6 +95,8 @@ def compile(request, lesson_id):
         if version != record.version:
             return Response({'detail': 'The draft changed. Reload before compiling.', 'current_version': record.version}, status=409)
         definition = _definition(record.definition, lesson.course_id, require_review=True)
+        from .lesson_scope import check_live_definition_scope
+        _checked(check_live_definition_scope, lesson, definition)
         from .evidence import publication_gate
         identity = _checked(publication_gate, lesson, definition, version)
         job = lesson.jobs.filter(kind='live_compile', status__in=['queued', 'running'], payload__draft_version=version, payload__evidence=identity).first()
@@ -100,6 +110,9 @@ def generate(request, lesson_id):
     from .provider import configuration
     from .content_models import ContentRevision
     lesson = get_object_or_404(Lesson, pk=lesson_id)
+    if lesson.study_scope:
+        from .lesson_scope import SCOPED_LIVE_GENERATION_UNAVAILABLE
+        return Response({'detail': SCOPED_LIVE_GENERATION_UNAVAILABLE}, status=409)
     _checked(_closed, request.data, {'goal', 'content_revision_ids', 'model_kind'}, 'request')
     goal = _checked(_text, request.data['goal'], 'goal', 2000)
     ids = _checked(_list, request.data['content_revision_ids'], 'content_revision_ids', 4, 1)

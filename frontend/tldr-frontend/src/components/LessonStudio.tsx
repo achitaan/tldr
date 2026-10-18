@@ -11,7 +11,7 @@ import {
 import { api } from '../lib/api'
 import { newScene, rendererSpec, resolveLesson, storyboardErrors } from '../lib/lesson'
 import { emptyTeachingPlan, teachingPlanForRevision, teachingPlanValidationKey, validationIsCurrent, validationRequest } from '../lib/teachingPlan'
-import type { Course, Job, Lesson, LessonChapter, LessonRevision, LessonSpec, PracticeCheckpoint, Region, Source, TeachingPlan as TeachingPlanValue, TeachingPlanReport, VideoContext } from '../types'
+import type { Course, Job, Lesson, LessonChapter, LessonRevision, LessonSpec, LessonStudyScope, PracticeCheckpoint, Region, Source, TeachingPlan as TeachingPlanValue, TeachingPlanReport, VideoContext } from '../types'
 import { MathText } from './MathText'
 import { ConfirmDialog } from './ConfirmDialog'
 import { SceneThumbnail, type SourceThumbnail } from './SceneThumbnail'
@@ -34,6 +34,7 @@ type Props = {
   sources: Source[]
   focusRevisionId?: string | number
   onRefresh: () => void
+  requestedLessonId?: Lesson['id']
   requestedMode?: 'storyboard' | 'preview'
   hideLessonPicker?: boolean
   onDirtyChange?: (dirty: boolean) => void
@@ -53,7 +54,7 @@ const blankSpec: LessonSpec = {
   }],
 }
 
-export function LessonStudio({ active, courseId, lessons, demo, onLessonsChange, onJobCreated, onVideoContext, onSceneReferences, onNotice, availableRefs, sources, focusRevisionId, onRefresh, requestedMode, hideLessonPicker = false, onDirtyChange, onMakeShorts }: Props) {
+export function LessonStudio({ active, courseId, lessons, demo, onLessonsChange, onJobCreated, onVideoContext, onSceneReferences, onNotice, availableRefs, sources, focusRevisionId, onRefresh, requestedLessonId, requestedMode, hideLessonPicker = false, onDirtyChange, onMakeShorts }: Props) {
   const [lessonId, setLessonId] = useState<Lesson['id'] | undefined>(lessons[0]?.id)
   const [revisionId, setRevisionId] = useState<LessonRevision['id'] | undefined>(lessons[0]?.revisions[lessons[0].revisions.length - 1]?.id)
   const [draft, setDraft] = useState<LessonSpec>(lessons[0]?.revisions[lessons[0].revisions.length - 1]?.spec ?? blankSpec)
@@ -147,6 +148,12 @@ export function LessonStudio({ active, courseId, lessons, demo, onLessonsChange,
       setMode('preview')
     }
   }, [courseId, focusRevisionId, lessons])
+
+  useEffect(() => {
+    if (requestedLessonId === undefined || !lessons.some(item => item.id === requestedLessonId)) return
+    setCreatingNew(false)
+    setLessonId(requestedLessonId)
+  }, [requestedLessonId, lessons])
 
   useEffect(() => { if (requestedMode) setMode(requestedMode) }, [requestedMode])
   useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
@@ -276,6 +283,7 @@ export function LessonStudio({ active, courseId, lessons, demo, onLessonsChange,
         target_minutes: 2,
         region_ids,
         purpose: 'followup',
+        ...(lesson.study_scope?.source_id !== undefined ? { study_scope: lesson.study_scope as LessonStudyScope } : {}),
         context: {
           revision_id: context.revision_id,
           scene_id: context.scene_id,
