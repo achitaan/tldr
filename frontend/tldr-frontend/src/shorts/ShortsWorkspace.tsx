@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Job } from '../types'
 import type { LiveDefinition } from '../study/types'
 import { ShortComposition } from './ShortComposition'
+import { YouTubePublisher } from './YouTubePublisher'
 import { shortsApi } from './api'
 import { adjacentFeedIndex, bindingForShort, buildShortsFeed, contentRevisionIdsForContext, isCurrentCompiledRevision, isExactApprovedVersion } from './state'
-import type { CourseShort, MakeShortsContext, ShortBinding, ShortRevision, ShortSeries, ShortSession, YouTubePreview, YouTubeStatus, YouTubeUpload } from './types'
+import type { CourseShort, MakeShortsContext, ShortBinding, ShortRevision, ShortSeries, ShortSession } from './types'
 import './shorts.css'
 
 type Props = {
@@ -43,15 +44,7 @@ export function ShortsWorkspace({ courseId, active, context, onContextConsumed, 
   const [goal, setGoal] = useState('Explain one useful idea clearly in a short series.')
   const [seriesTitle, setSeriesTitle] = useState('New short series')
   const [busy, setBusy] = useState<string>()
-  const [youtube, setYoutube] = useState<YouTubeStatus>()
-  const [youtubePreview, setYoutubePreview] = useState<YouTubePreview>()
-  const [youtubeTitle, setYoutubeTitle] = useState('')
-  const [youtubeDescription, setYoutubeDescription] = useState('')
-  const [youtubeUpload, setYoutubeUpload] = useState<YouTubeUpload>()
-  const [uploadConfirmed, setUploadConfirmed] = useState(false)
-  const [madeForKids, setMadeForKids] = useState(false)
-  const [synthetic, setSynthetic] = useState(false)
-  const [privacy, setPrivacy] = useState<'private' | 'unlisted' | 'public'>('private')
+  const [youtubeTarget, setYoutubeTarget] = useState<ShortRevision>()
   const audioRef = useRef<HTMLAudioElement>(null)
   const workspaceRef = useRef<HTMLElement>(null)
   const swipeStart = useRef<number>()
@@ -62,9 +55,8 @@ export function ShortsWorkspace({ courseId, active, context, onContextConsumed, 
   const load = useCallback((signal?: AbortSignal) => {
     setLoading(true)
     setError(undefined)
-    return Promise.all([shortsApi.series(courseId, signal), shortsApi.youtubeStatus(signal).catch(() => undefined)]).then(async ([nextSeries, nextYoutube]) => {
+    return shortsApi.series(courseId, signal).then(async (nextSeries) => {
       setSeries(nextSeries)
-      if (nextYoutube) setYoutube(nextYoutube)
       setSelectedShortId((current) => nextSeries.some((entry) => entry.shorts.some((short) => short.id === current)) ? current : nextSeries[0]?.shorts[0]?.id)
       const nextSessions = await Promise.all(nextSeries.map(async (entry) => [entry.id, await shortsApi.session(entry.id, signal).catch(() => emptySession)] as const))
       const sessionMap = Object.fromEntries(nextSessions) as Record<number, ShortSession>
@@ -80,8 +72,6 @@ export function ShortsWorkspace({ courseId, active, context, onContextConsumed, 
       const resumeRevisionId = savedRevisionId ?? serverRevisionId
       const resumeIndex = nextFeed.findIndex((item) => item.revision.id === resumeRevisionId)
       if (resumeIndex >= 0) setFeedIndex(resumeIndex)
-      const savedUploadId = (() => { try { return localStorage.getItem('tldr-youtube-upload:' + courseId) } catch { return null } })()
-      if (savedUploadId) void shortsApi.youtubeUploadStatus(savedUploadId, signal).then(setYoutubeUpload).catch(() => undefined)
     }).catch((nextError) => {
       if (!signal?.aborted && nextError instanceof Error && nextError.name !== 'AbortError') setError(nextError.message)
     }).finally(() => { if (!signal?.aborted) setLoading(false) })
@@ -122,8 +112,6 @@ export function ShortsWorkspace({ courseId, active, context, onContextConsumed, 
     setSavedEditorSource(source)
     setEditorError(undefined)
     setReviewNote(selectedShort?.review.note ?? '')
-    setYoutubePreview(undefined)
-    setUploadConfirmed(false)
   }, [selectedShort])
 
   useEffect(() => {
@@ -144,12 +132,6 @@ export function ShortsWorkspace({ courseId, active, context, onContextConsumed, 
     }).catch(() => undefined)
     return () => controller.abort()
   }, [current])
-
-  useEffect(() => {
-    if (!youtubeUpload || !['queued', 'running', 'uploading', 'reconciling'].includes(youtubeUpload.status)) return
-    const poll = window.setInterval(() => void shortsApi.youtubeUploadStatus(youtubeUpload.id).then(setYoutubeUpload).catch(() => undefined), 3000)
-    return () => window.clearInterval(poll)
-  }, [youtubeUpload])
 
   useEffect(() => {
     if (!active) {
@@ -311,58 +293,11 @@ export function ShortsWorkspace({ courseId, active, context, onContextConsumed, 
     finally { setBusy(undefined) }
   }
 
-  const prepareYoutube = async () => {
-    if (!selectedShort || !isCurrentCompiledRevision(selectedShort)) { onNotice('Export this exact compiled version before preparing a YouTube upload.'); return }
-    setBusy('youtube-preview')
-    try {
-      const preview = await shortsApi.youtubePreview(selectedShort.latest_revision.id)
-      setYoutubePreview(preview)
-      setYoutubeTitle(preview.title)
-      setYoutubeDescription(preview.description)
-      setPrivacy(preview.privacy)
-      setMadeForKids(false)
-      setSynthetic(false)
-      setUploadConfirmed(false)
-    }
-    catch (nextError) { onNotice(nextError instanceof Error ? nextError.message : 'The YouTube preview could not be prepared.') }
-    finally { setBusy(undefined) }
-  }
-
-  const uploadYoutube = async () => {
-    if (!youtubePreview || !uploadConfirmed) return
-    setBusy('youtube-upload')
-    try {
-      const { upload, job } = await shortsApi.youtubeUpload({ preview_id: youtubePreview.preview_id, title: youtubeTitle, description: youtubeDescription, privacy, made_for_kids: madeForKids, contains_synthetic_media: synthetic, confirmed: true })
-      onJobCreated(job)
-      setYoutubeUpload(upload)
-      try { localStorage.setItem('tldr-youtube-upload:' + courseId, String(upload.id)) } catch { /* Upload remains visible for this session. */ }
-      setUploadConfirmed(false)
-      onNotice('Confirmed YouTube upload added to Activity.')
-    } catch (nextError) { onNotice(nextError instanceof Error ? nextError.message : 'The YouTube upload could not start.') }
-    finally { setBusy(undefined) }
-  }
-
-  const connectYoutube = () => {
-    const popup = window.open('', '_blank')
-    if (popup) { popup.opener = null; popup.document.title = 'Connecting YouTube…'; popup.document.body.textContent = 'Preparing the secure YouTube connection…' }
-    void shortsApi.youtubeConnect().then(({ authorization_url }) => {
-      if (popup) popup.location.assign(authorization_url)
-      else window.location.assign(authorization_url)
-    }).catch((nextError) => { popup?.close(); onNotice(nextError instanceof Error ? nextError.message : 'YouTube connection could not start.') })
-  }
-
-  const disconnectYoutube = async () => {
-    try { await shortsApi.youtubeDisconnect(); setYoutube((currentStatus) => currentStatus ? { ...currentStatus, connected: false, channel: null } : currentStatus); setYoutubePreview(undefined); onNotice('YouTube disconnected.') }
-    catch (nextError) { onNotice(nextError instanceof Error ? nextError.message : 'YouTube could not be disconnected.') }
-  }
-
-  const reconcileUpload = async (action: 'probe' | 'restart') => {
-    if (!youtubeUpload) return
-    if (action === 'restart' && !window.confirm('Restart this ambiguous upload only after probing confirmed that its resumable session expired?')) return
-    setBusy('youtube-reconcile')
-    try { const result = await shortsApi.reconcileYouTubeUpload(youtubeUpload.id, action); setYoutubeUpload(result.upload); if (result.job) onJobCreated(result.job); onNotice(action === 'probe' ? 'YouTube was probed without starting a duplicate upload.' : 'The expired upload session was explicitly restarted.') }
-    catch (nextError) { onNotice(nextError instanceof Error ? nextError.message : 'The upload could not be reconciled.') }
-    finally { setBusy(undefined) }
+  const openYoutube = (revision: ShortRevision) => {
+    audioRef.current?.pause()
+    setPlaying(false)
+    persistSession()
+    setYoutubeTarget(revision)
   }
 
   return <section ref={workspaceRef} className="shorts-workspace" aria-label="Course Shorts">
@@ -372,9 +307,16 @@ export function ShortsWorkspace({ courseId, active, context, onContextConsumed, 
         <div className="shorts-stage" onPointerDown={(event) => { swipeStart.current = event.clientY }} onPointerCancel={() => { swipeStart.current = undefined }} onPointerUp={(event) => { const start = swipeStart.current; swipeStart.current = undefined; if (start === undefined || Math.abs(start - event.clientY) < 48) return; move(start > event.clientY ? 1 : -1) }}><ShortComposition definition={current.revision.definition} manifest={current.revision.manifest} time={time} playing={active && playing} captions={captions} /></div>
         <audio ref={audioRef} key={current.revision.id} src={current.revision.manifest.audio_url} muted={muted} preload="metadata" onCanPlay={() => { if (autoAdvance.current && active) { autoAdvance.current = false; startPlayback() } }} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onTimeUpdate={(event) => { const next = event.currentTarget.currentTime; setTime(next); const second = Math.floor(next); if (second > 0 && second % 3 === 0 && second !== lastPersistedSecond.current) { lastPersistedSecond.current = second; persistSession(next) } }} onEnded={handleEnded} />
         <div className="shorts-controls"><button type="button" onClick={() => move(-1)} aria-label="Previous short">Previous</button><button className="shorts-play" type="button" onClick={playing ? () => audioRef.current?.pause() : startPlayback}>{playing ? 'Pause' : time > 0 ? 'Resume' : 'Play'}</button><button type="button" onClick={() => move(1)} aria-label="Next short">Next</button><button type="button" onClick={replay}>Replay</button><button type="button" aria-pressed={captions} onClick={() => setCaptions((value) => !value)}>Captions {captions ? 'on' : 'off'}</button><button type="button" aria-pressed={muted} onClick={() => { const next = !muted; setMuted(next); if (audioRef.current) audioRef.current.muted = next }}>Sound {muted ? 'off' : 'on'}</button></div>
-        <div className="shorts-meta"><div><strong>{current.series.title}</strong><span>Part {current.revision.part_index} of {current.revision.part_count} · {feedIndex + 1} of {feed.length}</span></div><button className="study-button compact" type="button" onClick={() => { audioRef.current?.pause(); setPlaying(false); persistSession(); onOpenBinding(bindingForShort(current)) }}>Open full explanation</button></div>
+        <div className="shorts-meta"><div><strong>{current.series.title}</strong><span>Part {current.revision.part_index} of {current.revision.part_count} · {feedIndex + 1} of {feed.length}</span></div><div className="study-actions"><button className="study-button primary compact" type="button" onClick={() => openYoutube(current.revision)}>Upload to YouTube</button><button className="study-button compact" type="button" onClick={() => { audioRef.current?.pause(); setPlaying(false); persistSession(); onOpenBinding(bindingForShort(current)) }}>Open full explanation</button></div></div>
       </div>
     </> : <div className="shorts-empty"><strong>No approved Shorts yet</strong><p>Create a bounded series from accepted notes or a saved lesson, then review and compile each exact version.</p><button className="study-button primary" type="button" onClick={() => setStudioOpen(true)}>Open Shorts studio</button></div>}
+
+    <YouTubePublisher key={courseId} courseId={courseId} active={active} revision={youtubeTarget} onClose={() => setYoutubeTarget(undefined)} onJobCreated={onJobCreated} onNotice={onNotice} onReview={(shortId) => {
+      if (dirty && selectedShortId !== shortId && !window.confirm('Discard the unsaved short definition?')) return
+      setSelectedShortId(shortId)
+      setStudioOpen(true)
+      setYoutubeTarget(undefined)
+    }} />
 
     <section className="shorts-studio" hidden={!studioOpen} aria-label="Shorts authoring studio">
       <header><div><span className="study-eyebrow">Secondary authoring workspace</span><h2>Series editor</h2><p>Pending topics and editable JSON stay out of the study feed until the exact version is approved and compiled.</p></div><button className="study-button" type="button" onClick={() => void load()}>Refresh</button></header>
@@ -384,8 +326,8 @@ export function ShortsWorkspace({ courseId, active, context, onContextConsumed, 
         <main className="shorts-definition-editor">{selectedShort ? <>
           <div className="shorts-version"><div><strong>{selectedShort.title}</strong><span>Version {selectedShort.version} · {selectedShort.review.reviewed_version === selectedShort.version ? selectedShort.review.decision || 'pending' : 'unreviewed changes'}</span></div><div className="study-actions"><button className="study-button" type="button" disabled={Boolean(busy) || !dirty} onClick={() => void saveDefinition()}>{busy === 'save' ? 'Saving…' : 'Save version'}</button><button className="study-button" type="button" disabled={Boolean(busy)} onClick={() => void shuffle()}>{busy === 'shuffle' ? 'Shuffling…' : 'Shuffle background'}</button></div></div>
           <label>Definition JSON<textarea value={editorSource} onChange={(event) => { setEditorSource(event.target.value); setEditorError(undefined) }} spellCheck={false} /></label>{editorError && <p className="field-error" role="alert">{editorError}</p>}
-          <div className="shorts-review"><label>Review note<textarea rows={2} value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} /></label><div className="study-actions"><button className="study-button" type="button" disabled={Boolean(busy) || dirty || !reviewNote.trim()} onClick={() => void review('reject')}>Request changes</button><button className="study-button primary" type="button" disabled={Boolean(busy) || dirty || !reviewNote.trim()} onClick={() => void review('approve')}>Approve exact v{selectedShort.version}</button><button className="study-button" type="button" disabled={Boolean(busy) || !isExactApprovedVersion(selectedShort)} onClick={() => void compile()}>{busy === 'compile' ? 'Queuing…' : 'Compile'}</button><button className="study-button" type="button" disabled={Boolean(busy) || !isCurrentCompiledRevision(selectedShort)} onClick={() => void exportVideo()}>{busy === 'export' ? 'Queuing…' : 'Export MP4'}</button></div></div>
-          <section className="youtube-panel"><h3>YouTube</h3>{youtube?.connected ? <><p>Confirmed channel: <strong>{youtube.channel?.title ?? 'YouTube'}</strong>{youtube.channel?.id ? ` · ${youtube.channel.id}` : ''}</p><div className="study-actions"><button className="study-button" type="button" disabled={!selectedShort.latest_revision || Boolean(busy)} onClick={() => void prepareYoutube()}>{busy === 'youtube-preview' ? 'Preparing…' : 'Preview upload'}</button><button className="study-button" type="button" onClick={() => void disconnectYoutube()}>Disconnect</button><button className="study-button" type="button" onClick={connectYoutube}>Reconnect</button></div></> : <><p>{youtube?.setup_message || 'Connect YouTube to prepare upload previews.'}</p>{youtube?.configured && <button className="study-button" type="button" onClick={connectYoutube}>Connect YouTube</button>}</>}{youtubePreview && <div className="youtube-confirm"><p>Channel: <strong>{youtubePreview.channel.title}</strong> · media SHA-256 <code>{youtubePreview.media_sha256}</code></p>{selectedShort.latest_revision?.manifest.export?.video_url || selectedShort.latest_revision?.video_url ? <video controls preload="metadata" src={selectedShort.latest_revision.manifest.export?.video_url ?? selectedShort.latest_revision.video_url ?? undefined} /> : <p>Export the exact revision to preview its final MP4.</p>}<label>Title<input value={youtubeTitle} onChange={(event) => { setYoutubeTitle(event.target.value); setUploadConfirmed(false) }} /></label><label>Description<textarea rows={5} value={youtubeDescription} onChange={(event) => { setYoutubeDescription(event.target.value); setUploadConfirmed(false) }} /></label><label>Privacy<select value={privacy} onChange={(event) => { setPrivacy(event.target.value as typeof privacy); setUploadConfirmed(false) }}><option value="private">Private</option><option value="unlisted">Unlisted</option><option value="public">Public</option></select></label><label><input type="checkbox" checked={madeForKids} onChange={(event) => { setMadeForKids(event.target.checked); setUploadConfirmed(false) }} /> Made for kids</label><label><input type="checkbox" checked={synthetic} onChange={(event) => { setSynthetic(event.target.checked); setUploadConfirmed(false) }} /> Contains synthetic media</label><label className="youtube-explicit"><input type="checkbox" checked={uploadConfirmed} onChange={(event) => setUploadConfirmed(event.target.checked)} /> I reviewed this exact media hash, channel, title, description, audience, disclosure, and privacy.</label><button className="study-button primary" type="button" disabled={!uploadConfirmed || !youtubeTitle.trim() || Boolean(busy)} onClick={() => void uploadYoutube()}>{busy === 'youtube-upload' ? 'Queuing…' : 'Confirm upload'}</button></div>}{youtubeUpload && <div className="youtube-upload-status" role="status"><strong>Upload {youtubeUpload.status}</strong><span>{Math.round(youtubeUpload.progress)}%</span>{youtubeUpload.video_url && <a href={youtubeUpload.video_url} target="_blank" rel="noreferrer">Open on YouTube</a>}{youtubeUpload.error && <p>{youtubeUpload.error}</p>}{youtubeUpload.needs_reconciliation && <div className="study-actions"><button className="study-button" type="button" disabled={Boolean(busy)} onClick={() => void reconcileUpload('probe')}>Probe YouTube</button><button className="study-button" type="button" disabled={Boolean(busy)} onClick={() => void reconcileUpload('restart')}>Restart expired session</button></div>}</div>}</section>
+          <div className="shorts-review"><label>Review note<textarea rows={2} value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} /></label><div className="study-actions"><button className="study-button" type="button" disabled={Boolean(busy) || dirty || !reviewNote.trim()} onClick={() => void review('reject')}>Request changes</button><button className="study-button primary" type="button" disabled={Boolean(busy) || dirty || !reviewNote.trim()} onClick={() => void review('approve')}>Approve exact v{selectedShort.version}</button><button className="study-button" type="button" disabled={Boolean(busy) || !isExactApprovedVersion(selectedShort)} onClick={() => void compile()}>{busy === 'compile' ? 'Queuing…' : 'Compile'}</button><button className="study-button" type="button" disabled={Boolean(busy) || !isCurrentCompiledRevision(selectedShort)} onClick={() => void exportVideo()}>{busy === 'export' ? 'Queuing…' : 'Prepare download'}</button><button className="study-button primary" type="button" disabled={Boolean(busy) || !isCurrentCompiledRevision(selectedShort)} onClick={() => selectedShort.latest_revision && openYoutube(selectedShort.latest_revision)}>Upload to YouTube</button></div></div>
+
         </> : <><p>Select a pending part to review it, or paste a valid definition below to create a one-part series.</p><label>Definition JSON<textarea value={editorSource} onChange={(event) => setEditorSource(event.target.value)} spellCheck={false} /></label><button className="study-button" type="button" disabled={!editorSource.trim() || Boolean(busy)} onClick={() => void createManual()}>Create one-part draft</button></>}</main>
       </div>
     </section>

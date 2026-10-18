@@ -135,3 +135,50 @@ Build the frontend before backend tests that exercise the local export runner.
 Keep production builds and frame capture separate: rebuilding `dist` while a
 capture/test reads it can invalidate its dependencies. The final checks used a
 completed build. No new agent calls were launched for this bounded follow-up.
+
+## YouTube-first upload workflow — 2026-10-18
+
+The normal Shorts feed now opens an upload panel without opening the authoring
+studio. It pins the selected immutable revision, displays channel/setup state,
+and prepares the portrait movie internally when needed. The app preselects
+Unlisted and sends it explicitly only after exact-video confirmation. Backend
+omitted-privacy behavior remains Private. Download preparation is secondary.
+
+New browser checks mock all YouTube and export writes. They exercise setup,
+required human review, internal render preparation, browsing while preparing,
+confirmation reset, upload/link handling, failed jobs, closed-panel late
+responses, delayed upload A while rendering B, channel changes, paused hidden
+preview media, and a 390px-wide form without page scrolling. The last browser
+report and screenshots are under `artifacts/shorts-browser/youtube-first/`.
+
+Commands run in `frontend/tldr-frontend`:
+
+```powershell
+npm test
+npm run lint
+npm run build
+node scripts/verify-youtube-first.mjs
+node scripts/verify-study-shorts.mjs
+```
+
+The 77 frontend tests passed; lint passed; the production build passed with its
+existing large-chunk advisory. The existing study-browser regression passed its
+five workflow groups. The YouTube backend suite passed all 27 tests with:
+
+```powershell
+$env:TLDR_DATA_DIR = '<implementation worktree>\artifacts\baseline-data'
+# From backend/tldr_backend, using the existing project virtual environment:
+& $py manage.py test study.tests_youtube --noinput
+```
+
+Independent review found a late-response race that could clear another
+revision's preparation state. Operation guards fixed it; a delayed-response
+browser regression verifies the fix. The reviewer approved the final production
+change. Two native review calls were used for this request; token usage was not
+exposed by the host.
+
+Live status remains `configured:false, connected:false`. No Google authorization
+or real upload was performed. Configure the Desktop OAuth client, connect the
+channel, review the exact content, and confirm its upload to complete that
+external check. Earlier media-decoding evidence remains unchanged; this UI change
+did not alter the renderer, narration, exported movies or source originals.

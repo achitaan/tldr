@@ -45,3 +45,13 @@
 .youtube-upload-status p,.youtube-upload-status .study-actions { flex-basis:100%; }
 @media (max-width:899px) { .shorts-workspace { padding-inline:.8rem; } .shorts-editor-grid { display:block; } .shorts-series-list { max-height:240px; border-right:0; border-bottom:1px solid var(--line); } }
 @media (max-width:640px) { .shorts-header,.shorts-studio>header,.shorts-version,.shorts-meta { align-items:stretch; flex-direction:column; } .shorts-proposal { grid-template-columns:1fr; } .shorts-stage { touch-action:pan-x; width:min(100%,380px); } }
+.youtube-publisher { max-width:760px; margin:1.25rem auto; padding:1rem; border:1px solid var(--line); border-radius:var(--radius-control); background:var(--surface); scroll-margin-top:1rem; }
+.youtube-publisher[hidden] { display:none; }
+.youtube-publisher>header { display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; }
+.youtube-publisher h2 { margin:0; font-family:var(--font-reading); font-weight:400; }
+.youtube-publisher p { color:var(--muted); overflow-wrap:anywhere; }
+.youtube-publisher .study-actions,.youtube-review-needed { margin:.75rem 0; }
+.youtube-publisher details { margin:.75rem 0; overflow-wrap:anywhere; }
+.youtube-publisher li { margin:.5rem 0; }
+.shorts-meta>.study-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.5rem; }
+@media(max-width:640px) { .shorts-meta>.study-actions { justify-content:flex-start; } .youtube-publisher>header { flex-wrap:wrap; } }

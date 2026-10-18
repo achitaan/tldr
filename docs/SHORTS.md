@@ -71,14 +71,26 @@ drafts at version one. Media and credentials are excluded from Git.
 Create a Google Desktop OAuth client with YouTube Data API access. Set
 `TLDR_YOUTUBE_OAUTH_CLIENT_FILE` to that client JSON before starting the local app.
 Keep this file outside the repository. No Google client credentials are bundled.
-Connect YouTube from the Shorts studio; OAuth uses a loopback redirect, PKCE and
+Choose **Upload to YouTube** below a Short, then **Connect YouTube**; OAuth uses a loopback redirect, PKCE and
 one-use expiring state. Tokens, verifiers and upload-session URIs use Windows DPAPI
 with no plaintext fallback. Disconnect stops queued/running upload jobs.
 
-Export the exact human-reviewed revision before preparing an upload. Preview shows
-the video, channel, editable title and description, audience/disclosure settings,
-visibility and file hash. Each new preview defaults to Private. Confirmation is
-required for every video; nothing is scheduled or automatically published.
+Choose **Prepare upload** after connecting. If the exact human-reviewed revision
+has no movie yet, TLDR queues portrait rendering internally, shows progress, then
+opens the final preview. No manual download is required. Preparation remains
+pinned to the selected immutable revision while you browse other parts. Closing
+the panel stops preview preparation in that panel; already queued local rendering
+continues in Activity and can be cancelled there. Reopening and preparing again
+reuses the existing render job/cache.
+
+The preview shows the video, channel, editable title and description,
+audience/disclosure settings, visibility and file hash. The app preselects
+**Unlisted**, as requested: anyone with its link can watch and share it. You may
+choose Private or Public instead. Every metadata/visibility change clears final
+confirmation. The upload API still defaults omitted privacy to Private for other
+clients; the app always sends the explicitly displayed visibility. Confirmation
+is required for every video; nothing is scheduled or automatically published.
+Downloads remain available as a secondary studio action.
 
 Uploads are resumable and bind channel, metadata and immutable movie hash. Recovered
 jobs with a saved completed video return its existing ID without sending again.
