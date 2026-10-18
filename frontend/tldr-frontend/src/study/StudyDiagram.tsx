@@ -1,17 +1,10 @@
+import { objectClass } from './diagramVisibility'
 import type { VisualEvaluation } from './model'
 import { useId } from 'react'
+import { MathText } from '../components/MathText'
 
 const WIDTH = 760
 const HEIGHT = 420
-
-function visible(evaluation: VisualEvaluation, id: string): boolean {
-  const reveal = evaluation.segment?.visual.reveal ?? []
-  return !evaluation.hidden_objects.includes(id) && (!reveal.includes(id) || evaluation.revealed.includes(id))
-}
-
-function objectClass(evaluation: VisualEvaluation, id: string, base = ''): string {
-  return `${base} diagram-reveal${visible(evaluation, id) ? ' shown' : ''}${evaluation.focus === id ? ' diagram-focused' : ''}`.trim()
-}
 
 export function StudyDiagram({ evaluation, label }: { evaluation: VisualEvaluation; label?: string }) {
   const diagramId = useId()
@@ -21,7 +14,7 @@ export function StudyDiagram({ evaluation, label }: { evaluation: VisualEvaluati
       <title id={`${diagramId}-title`}>{title}</title>
       <desc id={`${diagramId}-description`}>{evaluation.timing ? 'A timing interval comparing the required and valid windows.' : evaluation.quadratic ? 'A quadratic curve with a secant and analytical tangent.' : 'No guided visual is defined for this moment.'}</desc>
       <rect width={WIDTH} height={HEIGHT} rx="16" className="diagram-surface" />
-      {evaluation.timing ? <TimingDiagram evaluation={evaluation} /> : evaluation.quadratic ? <QuadraticDiagram evaluation={evaluation} /> : <EmptyDiagram />}
+      {evaluation.scene?.model.kind === 'text_card' ? <foreignObject data-object-id="card" className={objectClass(evaluation, 'card')} x="35" y="35" width="690" height="350"><div style={{ color: '#f3f1e9', fontSize: 26, lineHeight: 1.5, padding: 16 }}><p>{evaluation.scene.model.inputs.text}</p>{evaluation.scene.model.inputs.latex && <MathText text={`\\[${evaluation.scene.model.inputs.latex}\\]`} />}</div></foreignObject> : evaluation.timing ? <TimingDiagram evaluation={evaluation} /> : evaluation.quadratic ? <QuadraticDiagram evaluation={evaluation} /> : <EmptyDiagram />}
     </svg>
   )
 }

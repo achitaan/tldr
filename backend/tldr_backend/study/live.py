@@ -27,7 +27,8 @@ ID = re.compile(r'^[A-Za-z][A-Za-z0-9_.:-]{0,79}$')
 TIMING_KEYS = {'edge_ps', 'setup_ps', 'hold_ps', 'valid_from_ps', 'valid_until_ps'}
 QUADRATIC_KEYS = {'a', 'b', 'c', 'x', 'h'}
 MODEL_OBJECTS = {'timing_interval': ['window', 'edge', 'margins', 'status'],
-                 'quadratic_derivative': ['curve', 'secant', 'tangent', 'margins', 'status']}
+                 'quadratic_derivative': ['curve', 'secant', 'tangent', 'margins', 'status'],
+                 'text_card': ['card']}
 
 
 def canonical_hash(value) -> str:
@@ -94,6 +95,15 @@ def evaluate_model(model: dict, overrides: dict | None = None) -> dict:
     if type(model['version']) is not int or model['version'] != 1:
         raise ValueError('Unsupported model version.')
     kind = model['kind']
+    if kind == 'text_card':
+        _closed(model['inputs'], {'text', 'latex'}, 'text card inputs')
+        _text(model['inputs']['text'], 'card text', 400)
+        latex = model['inputs']['latex']
+        if not isinstance(latex, str) or len(latex) > 1000 or '\x00' in latex:
+            raise ValueError('Card math must be bounded source TeX.')
+        if overrides:
+            raise ValueError('Text cards have no numerical exploration overrides.')
+        return {'inputs': model['inputs'], 'units': 'text'}
     keys = TIMING_KEYS if kind == 'timing_interval' else QUADRATIC_KEYS if kind == 'quadratic_derivative' else None
     if keys is None:
         raise ValueError('Unknown model kind.')
@@ -239,6 +249,12 @@ def _validate_definition(definition: dict, course_id: int, *, require_review=Tru
             raise ValueError('Scene object IDs must match the trusted model family: ' + ', '.join(MODEL_OBJECTS[scene['model']['kind']]))
         if not _ids(scene['equation_ids'], 'scene equations') <= equations:
             raise ValueError('Scene contains an unknown canonical equation.')
+        if scene['model']['kind'] == 'text_card' and scene['model']['inputs']['latex']:
+            from .evidence import equations_in
+            canonical = {key: latex for record in content.values() for block in record.document['blocks']
+                         for key, latex in equations_in(block).items() if key in scene['equation_ids']}
+            if scene['model']['inputs']['latex'] not in canonical.values():
+                raise ValueError('Card math must match an explicitly bound canonical source equation.')
         scenes[scene['id']] = scene
     segments, used_claims, used_scenes = {}, set(), set()
     for segment in _list(definition['segments'], 'segments', 80, 1):

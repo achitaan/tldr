@@ -1,0 +1,112 @@
+import { chromium, expect } from '@playwright/test'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+
+const output = fileURLToPath(new URL('../../../artifacts/shorts-browser/', import.meta.url))
+await mkdir(output, { recursive: true })
+const browser = await chromium.launch({ channel: 'chrome', headless: true })
+const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } })
+await context.route('**/*', route => /^http:\/\/127\.0\.0\.1:(5174|8766)\//.test(route.request().url()) ? route.continue() : route.abort())
+const page = await context.newPage()
+const errors = []
+page.on('pageerror', error => errors.push(error.message))
+const nav = name => page.locator('.workspace-nav').getByRole('button', { name, exact: true })
+const checks = []
+try {
+  await page.goto('http://127.0.0.1:5174/?reader=1&course=8')
+  await expect(page.locator('.notes-workspace:visible')).toBeVisible()
+  await expect(nav('Notes')).toHaveAttribute('aria-current', 'page')
+  await page.locator('.notes-authoring-actions summary').click()
+  await page.getByRole('button', { name: 'Correct notes', exact: true }).click()
+  const title = page.getByRole('textbox', { name: 'Document title', exact: true })
+  await title.fill('Unsent browser check — preserve this edit')
+  await nav('Shorts').click()
+  await nav('Notes').click()
+  await expect(title).toHaveValue('Unsent browser check — preserve this edit')
+  await page.getByRole('button', { name: 'Hide study sidebar', exact: true }).click()
+  await page.getByRole('button', { name: 'Show study sidebar', exact: true }).click()
+  await expect(title).toHaveValue('Unsent browser check — preserve this edit')
+  checks.push('Accepted Notes default, first edit and tab/sidebar changes preserve the unsaved document.')
+  await page.close()
+
+  const bindingPage = await context.newPage()
+  const boundRevisions = []
+  bindingPage.on('response', async response => {
+    if (/\/api\/live-revisions\/\d+\/$/.test(response.url()) && response.ok()) boundRevisions.push(await response.json())
+  })
+  await bindingPage.goto('http://127.0.0.1:5174/?reader=1&course=8')
+  const boundVisual = bindingPage.locator('.bound-visual:visible').last()
+  await expect(boundVisual).toBeVisible()
+  const segmentId = (await boundVisual.locator('strong').textContent()).split('segment ')[1]
+  await boundVisual.getByRole('button', { name: 'Go to explanation', exact: true }).click()
+  await expect(bindingPage.locator('.workspace-nav').getByRole('button', { name: 'Lessons', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect.poll(async () => {
+    const revision = boundRevisions.find(item => item.live_manifest.segments.some(segment => segment.id === segmentId))
+    if (!revision) return false
+    const expected = revision.live_manifest.segments.find(segment => segment.id === segmentId).start_seconds
+    const audio = bindingPage.locator('.live-player audio')
+    return await audio.count() > 0 && Math.abs(await audio.evaluate(element => element.currentTime) - expected) < .05
+  }).toBe(true)
+  checks.push('Explicit bound Notes visual opens its exact live revision and seeks to the named segment.')
+  await bindingPage.close()
+
+  const feedPage = await context.newPage()
+  feedPage.on('pageerror', error => errors.push(error.message))
+  await feedPage.goto('http://127.0.0.1:5174/?reader=1&course=8')
+  await feedPage.locator('.workspace-nav').getByRole('button', { name: 'Shorts', exact: true }).click()
+  await expect(feedPage.locator('.short-composition')).toBeVisible()
+  await expect(feedPage.locator('.margin-context-title')).toContainText('Sources for')
+  const audio = feedPage.locator('.shorts-workspace audio')
+  await expect.poll(() => audio.evaluate(e => e.paused)).toBe(true)
+  await feedPage.locator('.shorts-controls').getByRole('button', { name: /^(Play|Resume)$/ }).click()
+  await expect.poll(() => audio.evaluate(e => e.currentTime)).toBeGreaterThan(.4)
+  await feedPage.locator('.workspace-nav').getByRole('button', { name: 'Notes', exact: true }).click()
+  await expect.poll(() => audio.evaluate(e => e.paused)).toBe(true)
+  await feedPage.locator('.workspace-nav').getByRole('button', { name: 'Shorts', exact: true }).click()
+  await expect.poll(() => audio.evaluate(e => e.paused)).toBe(true)
+  await feedPage.getByRole('button', { name: 'Next short', exact: true }).click()
+  await expect(feedPage.locator('.shorts-meta')).toContainText('Part 2 of 3')
+  await expect.poll(() => audio.evaluate(e => e.paused)).toBe(true)
+  await feedPage.getByRole('button', { name: 'Replay', exact: true }).click()
+  await audio.evaluate(e => { e.playbackRate = 4; e.currentTime = e.duration - .2 })
+  await expect(feedPage.locator('.shorts-meta')).toContainText('Part 3 of 3')
+  await expect.poll(() => audio.evaluate(e => e.paused)).toBe(false)
+  await feedPage.locator('.shorts-controls').getByRole('button', { name: 'Pause', exact: true }).click()
+  checks.push('Explicit initial play, hidden playback pause, manual-next pause, and natural ended-event advancement work.')
+  await feedPage.locator('.margin-source-link').first().click()
+  await expect(feedPage.locator('.workspace-nav').getByRole('button', { name: 'Notes', exact: true })).toHaveAttribute('aria-current', 'page')
+  await expect(feedPage.getByRole('group', { name: 'Notes display' }).getByRole('button', { name: 'Original', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await expect.poll(() => audio.evaluate(element => element.paused)).toBe(true)
+  await feedPage.getByRole('navigation', { name: 'Study sidebar tabs' }).getByRole('button', { name: 'Tutor', exact: true }).click()
+  await feedPage.getByRole('button', { name: 'New chat', exact: true }).click()
+  const composer = feedPage.getByPlaceholder('Ask about the source or selected lesson moment')
+  await composer.fill('Unsent question preserved across Shorts and Notes')
+  await feedPage.locator('.workspace-nav').getByRole('button', { name: 'Shorts', exact: true }).click()
+  await feedPage.getByRole('button', { name: 'Hide study sidebar', exact: true }).click()
+  await feedPage.getByRole('button', { name: 'Show study sidebar', exact: true }).click()
+  await expect(composer).toHaveValue('Unsent question preserved across Shorts and Notes')
+  const nestedScrollOwners = await feedPage.locator('.study-sidebar').evaluate(sidebar => Array.from(sidebar.querySelectorAll('*')).filter(element => !['TEXTAREA','INPUT','SELECT'].includes(element.tagName) && element.clientHeight > 0 && element.scrollHeight > element.clientHeight + 1 && ['auto','scroll'].includes(getComputedStyle(element).overflowY)).map(element => element.className))
+  expect(nestedScrollOwners).toEqual([])
+  checks.push('Short source links open Original and pause media; tutor drafts survive tabs/hiding with one sidebar scroll owner.')
+
+
+  for (const width of [1600, 1024, 390]) {
+    await feedPage.setViewportSize({ width, height: 900 })
+    const drawer = feedPage.getByRole('button', { name: 'Close course sidebar', exact: true })
+    if (width < 900 && await drawer.isVisible()) await drawer.click()
+    const studyToggle = feedPage.getByRole('button', { name: 'Hide study sidebar', exact: true })
+    if (width < 900 && await studyToggle.isVisible()) await studyToggle.click()
+    const sizes = await feedPage.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight])
+    expect(sizes[0]).toBeLessThanOrEqual(width + 1)
+    expect(sizes[1]).toBeLessThanOrEqual(901)
+    await feedPage.screenshot({ path: `${output}/${width}-feed.png` })
+  }
+  await feedPage.getByRole('button', { name: 'Dark', exact: true }).click()
+  await feedPage.screenshot({ path: `${output}/390-dark.png` })
+  await feedPage.getByRole('button', { name: 'Open full explanation', exact: true }).click()
+  await expect(feedPage.locator('.workspace-nav').getByRole('button', { name: 'Lessons', exact: true })).toHaveAttribute('aria-current', 'page')
+  checks.push('Desktop/tablet/mobile feed fits fixed viewport, theme switching and full-explanation navigation work.')
+  expect(errors).toEqual([])
+  console.log(checks)
+  await writeFile(`${output}/report.json`, JSON.stringify({ checks, errors }, null, 2))
+} finally { await browser.close() }

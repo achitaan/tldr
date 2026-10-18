@@ -53,7 +53,7 @@ export type QuadraticInputs = { a: number; b: number; c: number; x: number; h: n
 export type LiveScene = {
   id: string
   title: string
-  model: { kind: 'timing_interval'; version: 1; inputs: TimingInputs } | { kind: 'quadratic_derivative'; version: 1; inputs: QuadraticInputs }
+  model: { kind: 'timing_interval'; version: 1; inputs: TimingInputs } | { kind: 'quadratic_derivative'; version: 1; inputs: QuadraticInputs } | { kind: 'text_card'; version: 1; inputs: { text: string; latex: string } }
   assumptions: string[]
   object_ids: string[]
   equation_ids: string[]

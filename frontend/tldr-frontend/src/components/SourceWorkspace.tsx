@@ -39,6 +39,9 @@ type Props = {
   onSourcesChange: (sources: Source[]) => void
   onRefresh: () => void
   onNotice: (message: string) => void
+  viewMode?: 'reading' | 'source'
+  hideModeSwitch?: boolean
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 const emptyRegion = { x: 0.1, y: 0.1, width: 0.3, height: 0.2 }
@@ -56,6 +59,9 @@ export function SourceWorkspace({
   onSourcesChange,
   onRefresh,
   onNotice,
+  viewMode,
+  hideModeSwitch = false,
+  onDirtyChange,
 }: Props) {
   const [sourceId, setSourceId] = useState<Source['id'] | undefined>(sources[0]?.id)
   const [pageIndex, setPageIndex] = useState(0)
@@ -83,6 +89,11 @@ export function SourceWorkspace({
   pageRef.current = page
   const selectedSourceId = source?.id
   const pageId = page?.id
+  const dirty = Boolean(page && text !== page.text) || (drawing && draft.width > 0 && draft.height > 0)
+
+  useEffect(() => { if (viewMode) setWorkspaceMode(viewMode) }, [viewMode])
+  useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
 
   useEffect(() => {
     if (!navigationTarget) return
@@ -215,6 +226,11 @@ export function SourceWorkspace({
     }
   }
 
+  const openAddSource = (mode: 'file' | 'text' | 'web') => {
+    if (dirty && !window.confirm('Discard the unsaved source draft before adding another source?')) return
+    setShowAdd(mode)
+  }
+
   if (!source || !page) {
     return (
       <section className="source-workspace" aria-label="Source workspace" data-active={active}>
@@ -223,14 +239,14 @@ export function SourceWorkspace({
           <h2 id="empty-source-title">{source ? source.status === 'error' ? 'Source ingestion failed' : `Preparing ${source.title}` : 'Bring in a source'}</h2>
           <p>{source ? source.error || 'The source is queued for extraction. Pages and editable text will appear here when ingestion completes.' : 'Add a PDF, image, or text note. Extracted text and page visuals stay together.'}</p>
           <div className="button-row">
-            <button className={source ? 'button' : 'button primary'} type="button" onClick={() => setShowAdd('file')}>
+            <button className={source ? 'button' : 'button primary'} type="button" onClick={() => openAddSource('file')}>
               <IconFilePlus size={18} aria-hidden="true" /> Upload source
             </button>
-            <button className="button" type="button" onClick={() => setShowAdd('text')}>
+            <button className="button" type="button" onClick={() => openAddSource('text')}>
               <IconTextPlus size={18} aria-hidden="true" /> Paste text
             </button>
             {source && <button className="button danger-ghost" type="button" onClick={() => setConfirmDelete(true)}><IconTrash size={18} aria-hidden="true" /> Remove source</button>}
-            <button className="button" type="button" onClick={() => setShowAdd('web')}>Import webpage</button>
+            <button className="button" type="button" onClick={() => openAddSource('web')}>Import webpage</button>
           </div>
           {showAdd && <AddSource mode={showAdd} courseId={courseId} demo={demo} onClose={() => setShowAdd(null)} onAdded={(next) => { onSourcesChange([...sources, next]); setSourceId(next.id); onRefresh() }} onNotice={onNotice} />}
           {confirmDelete && source && <ConfirmDialog title={`Remove ${source.title}?`} message="This removes the queued source and any extracted content. This cannot be undone." confirmLabel="Remove source" busy={deleting} onCancel={() => setConfirmDelete(false)} onConfirm={() => void deleteSource()} />}
@@ -248,14 +264,14 @@ export function SourceWorkspace({
           {source.kind === 'web' && <p><span className="status-tag">Web text extraction</span> <a href={source.fetched_url || source.source_url} target="_blank" rel="noopener noreferrer">Open original page</a></p>}
         </div>
         <div className="button-row source-header-actions">
-          <div className="source-mode-switch" aria-label="Notes view">
+          {!hideModeSwitch && <div className="source-mode-switch" aria-label="Notes view">
             <button className={workspaceMode === 'reading' ? 'segmented active' : 'segmented'} type="button" aria-pressed={workspaceMode === 'reading'} onClick={() => setWorkspaceMode('reading')}>Read</button>
             <button className={workspaceMode === 'source' ? 'segmented active' : 'segmented'} type="button" aria-pressed={workspaceMode === 'source'} onClick={() => setWorkspaceMode('source')}>Source tools</button>
-          </div>
+          </div>}
           <details className="source-actions-menu"><summary className="button compact">Source actions</summary><div>
-            <button className="button compact" type="button" onClick={() => setShowAdd('file')}><IconFilePlus size={17} aria-hidden="true" /> Add source</button>
-            <button className="button compact" type="button" onClick={() => setShowAdd('text')}><IconTextPlus size={17} aria-hidden="true" /> Paste text</button>
-            <button className="button compact" type="button" onClick={() => setShowAdd('web')}>Import webpage</button>
+            <button className="button compact" type="button" onClick={() => openAddSource('file')}><IconFilePlus size={17} aria-hidden="true" /> Add source</button>
+            <button className="button compact" type="button" onClick={() => openAddSource('text')}><IconTextPlus size={17} aria-hidden="true" /> Paste text</button>
+            <button className="button compact" type="button" onClick={() => openAddSource('web')}>Import webpage</button>
             <button className="button compact danger-ghost" type="button" onClick={() => setConfirmDelete(true)}><IconTrash size={17} aria-hidden="true" /> Remove</button>
           </div></details>
         </div>
@@ -373,7 +389,7 @@ export function SourceWorkspace({
         </aside>
       </div>}
       {showAdd && <AddSource mode={showAdd} courseId={courseId} demo={demo} onClose={() => setShowAdd(null)} onAdded={(next) => { onSourcesChange([...sources, next]); setSourceId(next.id); onRefresh() }} onNotice={onNotice} />}
-      {confirmDelete && <ConfirmDialog title={`Remove ${source.title}?`} message="This removes the source, its page images, extracted text, and regions from this course. Existing lesson videos may retain copies; delete the course to remove its lessons and render cache. This cannot be undone." confirmLabel="Remove source" busy={deleting} onCancel={() => setConfirmDelete(false)} onConfirm={() => void deleteSource()} />}
+      {confirmDelete && <ConfirmDialog title={`Remove ${source.title}?`} message={`${dirty ? 'Your unsaved page or region changes will be discarded. ' : ''}This removes the source, its page images, extracted text, and regions from this course. Existing lesson videos may retain copies; delete the course to remove its lessons and render cache. This cannot be undone.`} confirmLabel="Remove source" busy={deleting} onCancel={() => setConfirmDelete(false)} onConfirm={() => void deleteSource()} />}
     </section>
   )
 }

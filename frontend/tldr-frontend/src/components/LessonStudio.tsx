@@ -34,6 +34,10 @@ type Props = {
   sources: Source[]
   focusRevisionId?: string | number
   onRefresh: () => void
+  requestedMode?: 'storyboard' | 'preview'
+  hideLessonPicker?: boolean
+  onDirtyChange?: (dirty: boolean) => void
+  onMakeShorts?: (revision: LessonRevision) => void
 }
 
 const blankSpec: LessonSpec = {
@@ -49,7 +53,7 @@ const blankSpec: LessonSpec = {
   }],
 }
 
-export function LessonStudio({ active, courseId, lessons, demo, onLessonsChange, onJobCreated, onVideoContext, onSceneReferences, onNotice, availableRefs, sources, focusRevisionId, onRefresh }: Props) {
+export function LessonStudio({ active, courseId, lessons, demo, onLessonsChange, onJobCreated, onVideoContext, onSceneReferences, onNotice, availableRefs, sources, focusRevisionId, onRefresh, requestedMode, hideLessonPicker = false, onDirtyChange, onMakeShorts }: Props) {
   const [lessonId, setLessonId] = useState<Lesson['id'] | undefined>(lessons[0]?.id)
   const [revisionId, setRevisionId] = useState<LessonRevision['id'] | undefined>(lessons[0]?.revisions[lessons[0].revisions.length - 1]?.id)
   const [draft, setDraft] = useState<LessonSpec>(lessons[0]?.revisions[lessons[0].revisions.length - 1]?.spec ?? blankSpec)
@@ -70,6 +74,9 @@ export function LessonStudio({ active, courseId, lessons, demo, onLessonsChange,
   const validationScope = teachingPlanValidationKey(courseId, revision?.id, rendererSpec(draft), teachingPlan)
   const currentValidationScope = useRef(validationScope)
   currentValidationScope.current = validationScope
+  const dirty = creatingNew
+    ? JSON.stringify(draft) !== JSON.stringify(blankSpec)
+    : Boolean(revision && (JSON.stringify(draft) !== JSON.stringify(revision.spec) || JSON.stringify(teachingPlan) !== JSON.stringify(teachingPlanForRevision(revision))))
   const sourceImages = useMemo(() => {
     const images: Record<string, SourceThumbnail> = {}
     const pages = sources.flatMap((source) => source.pages)
@@ -140,6 +147,10 @@ export function LessonStudio({ active, courseId, lessons, demo, onLessonsChange,
       setMode('preview')
     }
   }, [courseId, focusRevisionId, lessons])
+
+  useEffect(() => { if (requestedMode) setMode(requestedMode) }, [requestedMode])
+  useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
 
   const selectableRefs = lesson && revision
     ? revision.citations.map((citation) => ({
@@ -311,18 +322,19 @@ export function LessonStudio({ active, courseId, lessons, demo, onLessonsChange,
           {lesson && lesson.revisions.length > 1 && <label className="revision-select"><span>Revision</span><select value={String(revision?.id ?? '')} onChange={(event) => setRevisionId(lesson.revisions.find((entry) => String(entry.id) === event.target.value)?.id)}>{lesson.revisions.map((entry) => <option value={String(entry.id)} key={entry.id}>Revision {entry.number}</option>)}</select></label>}
           <button className={mode === 'preview' ? 'segmented active' : 'segmented'} type="button" onClick={() => setMode('preview')} disabled={!revision}>Watch</button>
           <button className={mode === 'storyboard' ? 'segmented active' : 'segmented'} type="button" onClick={() => setMode('storyboard')}>Storyboard</button>
+          {revision && onMakeShorts && <button className="button compact primary" type="button" onClick={() => onMakeShorts(revision)}>Make Shorts</button>}
           {lesson && <button className="button compact danger-ghost" type="button" onClick={() => setConfirmDelete(true)}>Remove lesson</button>}
         </div>
       </header>
 
-      <div className="lesson-picker" role="navigation" aria-label="Lessons">
+      {!hideLessonPicker && <div className="lesson-picker" role="navigation" aria-label="Lessons">
         {lessons.map((entry) => (
           <button type="button" className={!creatingNew && entry.id === lesson?.id ? 'lesson-pick active' : 'lesson-pick'} onClick={() => { setCreatingNew(false); setLessonId(entry.id); setMode('preview') }} key={entry.id}>
             <IconBook size={18} aria-hidden="true" /><span>{entry.title}</span><small>{entry.revisions.length} revision{entry.revisions.length === 1 ? '' : 's'}</small>
           </button>
         ))}
         <button type="button" className={creatingNew ? 'lesson-pick new active' : 'lesson-pick new'} onClick={() => { setCreatingNew(true); setLessonId(undefined); setDraft(blankSpec); setTeachingPlan(null); setTeachingReport(null); setMode('storyboard') }}><IconPlus size={18} aria-hidden="true" /> New lesson</button>
-      </div>
+      </div>}
 
       <div className="lesson-mode-panel" hidden={mode !== 'storyboard'}>
         <div className="storyboard-layout">
@@ -369,7 +381,7 @@ export function LessonStudio({ active, courseId, lessons, demo, onLessonsChange,
         </div>
       </div>
       {revision && <div className="lesson-mode-panel" hidden={mode !== 'preview'}><LessonPreview active={active && mode === 'preview'} revision={revision} sources={sources} onSceneReferences={onSceneReferences} sourceImages={sourceImages} demo={demo} onRender={render} onFollowup={createFollowup} busy={busy} onContext={onVideoContext} /></div>}
-      {confirmDelete && lesson && <ConfirmDialog title={`Remove ${lesson.title}?`} message="This removes every revision and rendered artifact for the lesson. This cannot be undone." confirmLabel="Remove lesson" busy={busy} onCancel={() => setConfirmDelete(false)} onConfirm={() => void deleteLesson()} />}
+      {confirmDelete && lesson && <ConfirmDialog title={`Remove ${lesson.title}?`} message={`${dirty ? 'Your unsaved lesson changes will be discarded. ' : ''}This removes every revision and rendered artifact for the lesson. This cannot be undone.`} confirmLabel="Remove lesson" busy={busy} onCancel={() => setConfirmDelete(false)} onConfirm={() => void deleteLesson()} />}
     </section>
   )
 }

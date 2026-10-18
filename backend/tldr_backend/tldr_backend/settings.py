@@ -29,3 +29,11 @@ LOCAL_ORIGINS = {'http://localhost:5173', 'http://127.0.0.1:5173', 'http://local
 LOCAL_ORIGINS.update({'http://localhost:8765','http://127.0.0.1:8765'})
 # The isolated live-study worktree uses these fixed loopback ports.
 LOCAL_ORIGINS.update({'http://localhost:5174','http://127.0.0.1:5174','http://localhost:8766','http://127.0.0.1:8766'})
+
+# Preserve Django's default handlers while redacting OAuth callback query secrets.
+from copy import deepcopy
+from django.utils.log import DEFAULT_LOGGING
+LOGGING = deepcopy(DEFAULT_LOGGING)
+LOGGING['filters']['oauth_callback'] = {'()': 'study.logging_filters.OAuthCallbackFilter'}
+for logger in ('django.server', 'django.request'):
+    LOGGING['loggers'].setdefault(logger, {})['filters'] = ['oauth_callback']

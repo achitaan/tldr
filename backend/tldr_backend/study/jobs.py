@@ -17,7 +17,7 @@ def cancelled(job_id):
 def claim(kind):
     with transaction.atomic():
         query = Job.objects.filter(status='queued')
-        render_kinds = ['render', 'live_compile', 'live_export']
+        render_kinds = ['render', 'live_compile', 'live_export', 'youtube_upload']
         query = query.filter(kind__in=render_kinds) if kind=='render' else query.exclude(kind__in=render_kinds)
         job = query.first()
         if job and Job.objects.filter(pk=job.id,status='queued').update(status='running',worker_active=True,progress=5,error='',updated_at=timezone.now()):
@@ -170,6 +170,18 @@ def run_job(job):
         elif job.kind=='live_export':
             from .live_export import export_job
             result,updates = export_job(job)
+        elif job.kind=='short_compile':
+            from .shorts import compile_job
+            result,updates = compile_job(job)
+        elif job.kind=='short_export':
+            from .shorts import export_job
+            result,updates = export_job(job)
+        elif job.kind=='short_propose':
+            from .shorts import propose_job
+            result,updates = propose_job(job)
+        elif job.kind=='youtube_upload':
+            from .youtube import youtube_upload_job
+            result,updates = youtube_upload_job(job)
         else:
             raise ValueError('Unknown job kind.')
         with transaction.atomic():

@@ -123,3 +123,8 @@ from .content_models import ContentRevision, ContentSearchProjection  # noqa: E4
 from .live_models import LiveDraft, PlaybackSession, PracticeAttempt  # noqa: E402,F401
 from .preservation_models import SourceExtractionVersion, PageExtractionProvenance  # noqa: E402,F401
 from .evidence_models import EvidenceSnapshot, EvidenceReview  # noqa: E402,F401
+from .shorts_models import (  # noqa: E402,F401
+    BackgroundAsset, ShortDraft, ShortRevision, ShortSeries, ShortSession,
+)
+
+from .youtube_models import YouTubeConnection, YouTubeCredential, YouTubeOAuthState, YouTubePreview, YouTubeUpload  # noqa: E402,F401

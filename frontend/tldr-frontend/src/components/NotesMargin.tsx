@@ -9,7 +9,7 @@ export type StudySidebarTab = 'sources' | 'tutor' | 'flashcards'
 export type ReadingSelection = { sourceId: Source['id']; pageId?: SourcePage['id'] }
 
 export function StudySidebar({ mode, children, tab, onTab, sources, selection, sceneReferences, studyItems, onCitation, onOpenStudy }: {
-  mode: 'sources' | 'lessons' | 'study'
+  mode: 'notes' | 'lessons' | 'shorts' | 'study'
   children: ReactNode
   tab: StudySidebarTab
   onTab: (tab: StudySidebarTab) => void
@@ -28,8 +28,8 @@ export function StudySidebar({ mode, children, tab, onTab, sources, selection, s
       {(['sources', 'tutor', 'flashcards'] as const).map((value) => <button type="button" aria-pressed={tab === value} onClick={() => onTab(value)} key={value}>{value === 'sources' ? 'Sources' : value === 'tutor' ? 'Tutor' : 'Flashcards'}</button>)}
     </nav>
     <section className="notes-margin-content" aria-label="Study sources" hidden={tab !== 'sources'}>
-      {mode !== 'sources' ? <>
-        {mode === 'lessons' && sceneReferences?.citations.length ? <>
+      {mode !== 'notes' ? <>
+        {(mode === 'lessons' || mode === 'shorts') && sceneReferences?.citations.length ? <>
           <p className="margin-context-title">Sources for {sceneReferences.title}</p>
           <ol className="margin-sources">{sceneReferences.citations.map((citation, index) => <li key={`${citation.page_id}:${citation.region_id ?? ''}`}>
             <span className="margin-source-number">{index + 1}</span><IconFileText size={19} aria-hidden="true" />

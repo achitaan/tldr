@@ -1,4 +1,4 @@
-# Video and Notes workspace
+# Study workspace
 
 The workspace implements the selected Cinema and Margin directions with real course content. The reference images remain visual references; their fictional textbook text and citations are not application data.
 
@@ -6,7 +6,7 @@ The workspace implements the selected Cinema and Margin directions with real cou
 
 The light palette uses white paper, charcoal text, and one muted navy accent. The dark palette uses charcoal surfaces, light text, and restrained amber. Interface controls share Segoe UI; reading content and editorial headings use Georgia. Math retains its own local typesetting fonts.
 
-**Light / Dark** in the header selects appearance independently of **Video / Notes**, which selects layout. Both layouts support both themes. The choice is saved in browser storage and persists across navigation, courses, and reloads. If storage is unavailable, the control still works for the current session.
+**Light / Dark** in the header selects appearance independently of **Notes / Lessons / Shorts / Study tools**, which selects the study area. Both layouts support both themes. The choice is saved in browser storage and persists across navigation, courses, and reloads. If storage is unavailable, the control still works for the current session.
 
 Colors come from shared CSS tokens. Storyboards, study cards, course controls, menus, and Activity follow the chosen appearance. Original figures and rendered lesson media keep their instructional colors.
 
@@ -20,9 +20,9 @@ Tutor has a Chats list, New chat, and a conversation view with Back to chats. Sa
 
 Each conversation keeps its own unsent text and removable source/video context during the course session. Back to chats and Escape inside a conversation preserve that state; menus and overlays receive Escape first. Local unsent chats remain accessible from the list. Asynchronous fetches, sends, and response streams are associated with their originating conversation. Course changes clear session drafts and attachments; saved messages remain in the local database.
 
-## Video
+## Lessons
 
-Open **Video** to watch the selected lesson in either light or dark appearance. Chapter thumbnails seek to the actual chapter boundaries; the full transcript exposes individual scenes. **Storyboard** opens the existing lesson editor, and **Watch** returns to playback.
+Open **Lessons** to watch the selected lesson in either light or dark appearance. Chapter thumbnails seek to the actual chapter boundaries; the full transcript exposes individual scenes. **Storyboard** opens the existing lesson editor, and **Watch** returns to playback.
 
 An unrendered revision shows a static preview of its selected storyboard scene, using the existing source crop when available. Its caption distinguishes original source imagery from conceptual schematics. It does not display a fabricated playback duration. Selecting a draft chapter and attaching a question retain that selected scene and object context.
 
@@ -30,7 +30,7 @@ Practice questions, captions, named visual-object selection, and **Ask about thi
 
 ## Notes
 
-Open **Notes** to read extracted source text in the chosen light or dark appearance. The source outline and page controls select actual imported material. Math uses the existing local LaTeX renderer.
+Open **Notes** to read the latest accepted structured revision in the chosen light or dark appearance. **Original** opens the source reader. Sources without an accepted revision open the reader directly; pending revisions remain in history. The source outline and page controls select actual imported material. Math uses the existing local LaTeX renderer.
 
 The textbook sidebar groups actual material under **My Courses**, with expandable sources and pages, followed by **Library** shortcuts. The right margin provides **Sources / Tutor / Flashcards**. Source references track the selected page; preparing sources show their status instead of references from the previous page. Flashcards use saved course records and render math on both sides.
 
@@ -74,3 +74,7 @@ A fresh Lane reviewer approved the unified navigation, shared sidebar, and chat 
 On narrow screens, the study sidebar starts closed. Opening it replaces the centre pane beneath the persistent navigation; choosing a workspace or source citation returns to the centre. This preserves mounted sessions and avoids stacking another page below the reader. The course drawer retains its keyboard focus, Escape dismissal, and inert background.
 
 Verification: 67 frontend tests, production build, and lint passed. `node scripts/verify-scroll-layout.mjs` checks 1600, 1024, and 390px layouts: document size, allowed scroll owners, fixed header bounds under wheel input, long conversation width, reachable composer, sidebar wheel behavior and mobile drawer focus. Long messages are DOM-only fixtures with no provider or database writes. Screenshots and measured results are in `artifacts/scroll-layout/`. `node scripts/verify-ui-merge.mjs` passed playback pausing/position, chat draft preservation, sidebar toggles, course isolation, responsive overflow, and theme switching. A fresh independent reviewer approved after a narrow chat width issue was fixed. Physical devices and screen-reader output were not tested.
+
+## Shorts and authoring
+
+See [Shorts](SHORTS.md) for the course feed, portrait composition, review and YouTube workflow. The former Study reader is consolidated into Notes and Lessons; `reader=1` opens Notes. Authoring stays behind secondary actions. Fixed bars surround an independently scrolling centre, and each sidebar owns one scroll area. Mounted readers, players, unsaved edits and chat drafts survive tab switches; leaving playback pauses it.

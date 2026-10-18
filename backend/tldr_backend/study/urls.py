@@ -8,6 +8,7 @@ for name,view in [('courses',views.CourseViewSet),('sources',views.SourceViewSet
     router.register(name,view,basename=name)
 urlpatterns=[path('status/',views.status),path('status/resume/',views.resume),path('data/',views.delete_data),path('',include(router.urls))]
 urlpatterns = [
+    path('', include('study.shorts_urls')),
     path('courses/<int:course_id>/live-lessons/', live_views.create_lesson),
     path('sources/<int:source_id>/content/', content_views.source_content),
     path('sources/<int:source_id>/content/extract/', content_views.extract_content),
@@ -24,3 +25,5 @@ urlpatterns = [
     path('live-revisions/<int:revision_id>/attempts/', live_views.attempts),
     path('live-revisions/<int:revision_id>/export/', queue_export),
 ] + urlpatterns
+
+urlpatterns += [path('', include('study.youtube_urls'))]

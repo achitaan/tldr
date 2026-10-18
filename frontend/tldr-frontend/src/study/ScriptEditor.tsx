@@ -27,9 +27,10 @@ type Props = {
   onDraft: (draft: LiveDraft) => void
   onJobCreated: (job: StudyJob) => void
   onNotice: (text: string) => void
+  onDirtyChange?: (dirty: boolean) => void
 }
 
-export function ScriptEditor({ lessonId, lessonTitle, draft, sources, onDraft, onJobCreated, onNotice }: Props) {
+export function ScriptEditor({ lessonId, lessonTitle, draft, sources, onDraft, onJobCreated, onNotice, onDirtyChange }: Props) {
   const [source, setSource] = useState(() => JSON.stringify(draft?.definition ?? emptyLiveDefinition(lessonTitle), null, 2))
   const [parseError, setParseError] = useState<string>()
   const [validation, setValidation] = useState<ValidationResult>()
@@ -39,6 +40,8 @@ export function ScriptEditor({ lessonId, lessonTitle, draft, sources, onDraft, o
 
   const savedSource = useMemo(() => JSON.stringify(draft?.definition ?? emptyLiveDefinition(lessonTitle), null, 2), [draft?.definition, lessonTitle])
   const hasUnsavedChanges = source !== savedSource
+  useEffect(() => { onDirtyChange?.(hasUnsavedChanges) }, [hasUnsavedChanges, onDirtyChange])
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
   const handlePublicationChange = useCallback((next: EvidenceEnvelope['publication'] | undefined) => {
     setEvidenceGate(next && draft ? { lessonId, draftVersion: draft.version, publication: next } : undefined)
   }, [draft, lessonId])

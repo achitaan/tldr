@@ -1,0 +1,68 @@
+{
+  "title": "Setup and hold — three useful ideas",
+  "parts": [
+    {
+      "title": "Setup: arrive before the sampling edge",
+      "focus": "setup",
+      "phrases": [
+        "Setup time answers a simple question: was the data ready before the register sampled it?",
+        "The course places the setup requirement at the receiving master, not at the sending end.",
+        "Here is a simplified interval example. It illustrates stability, rather than a complete electrical simulation.",
+        "The sampling edge is at ten nanoseconds. The setup requirement is two nanoseconds.",
+        "Subtract two from ten. The data must already be stable by eight nanoseconds.",
+        "Our data becomes valid at six nanoseconds and stays valid until twelve nanoseconds.",
+        "Six is earlier than eight, so the setup boundary is satisfied in this model.",
+        "The setup margin is eight minus six: two nanoseconds of spare time.",
+        "Now imagine the same data becoming valid at nine nanoseconds instead.",
+        "It still arrives before the sampling edge, but it misses the setup boundary.",
+        "Its setup margin would be negative one nanosecond, which fails this interval test.",
+        "Arriving before the edge alone is therefore not enough to satisfy setup.",
+        "Hold is a separate check: data must also stay stable after the edge.",
+        "With one nanosecond of hold, the complete required window is eight through eleven.",
+        "Both boundaries must fit inside the data-valid interval. Remember: setup asks whether data arrived early enough."
+      ]
+    },
+    {
+      "title": "Hold: stay stable after the sampling edge",
+      "focus": "hold",
+      "phrases": [
+        "Data arriving early does not automatically mean a register's timing requirements are satisfied.",
+        "Hold time asks how long that data remains stable after the sampling edge.",
+        "The course has a bus hold inequality. This example uses a separate, simplified interval model.",
+        "It does not include the complete set of bus delays or electrical effects.",
+        "Let the sampling edge be ten nanoseconds and the hold requirement one nanosecond.",
+        "Add one to ten. The data must remain stable through eleven nanoseconds.",
+        "Suppose our data is valid from six through twelve nanoseconds, as shown here.",
+        "Twelve is later than eleven, so the hold boundary passes in this model.",
+        "The hold margin is twelve minus eleven: one nanosecond of spare time.",
+        "Now imagine that the data stops being valid at ten point five nanoseconds.",
+        "It was valid at the edge, and it may have satisfied setup beforehand.",
+        "But it stops too soon. The hold margin becomes negative half a nanosecond.",
+        "That fails hold, regardless of how early the data first became valid.",
+        "With two nanoseconds of setup, the full required window is eight through eleven.",
+        "Check the start and end independently. Remember: setup means early enough, and hold means stable long enough."
+      ]
+    },
+    {
+      "title": "Zero margin: the exact boundary of this model",
+      "focus": "boundary",
+      "phrases": [
+        "Does a timing margin have to be positive, or is exactly zero allowed?",
+        "In this simplified interval model, the boundary is inclusive. Zero margin passes.",
+        "Use a ten nanosecond sampling edge, two nanoseconds of setup, and one of hold.",
+        "The required stability interval starts at eight nanoseconds and ends at eleven.",
+        "If data is valid from exactly eight through exactly eleven, both endpoint margins are zero.",
+        "The required interval is still fully contained in the valid interval, so this test passes.",
+        "Now move the valid start to eight point zero zero one nanoseconds.",
+        "That is one picosecond later. The setup margin becomes negative one picosecond.",
+        "The model fails immediately; it does not silently round that difference away.",
+        "Likewise, ending validity one picosecond before eleven produces a negative hold margin.",
+        "For comparison, validity from six through twelve gives two nanoseconds of setup margin and one of hold.",
+        "These are exact interval calculations, rather than predictions of a real circuit's reliability.",
+        "A zero-margin mathematical pass does not establish tolerance to jitter or other electrical effects.",
+        "The course's bus inequalities remain separate, with their own delay terms and assumptions.",
+        "Check both endpoints exactly, keeping the model's assumptions attached to the answer."
+      ]
+    }
+  ]
+}

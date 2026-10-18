@@ -99,6 +99,7 @@ export function evaluate(definition: LiveDefinition, manifest: LiveManifest, req
   const transitionProgress = transitionSeconds === 0 ? 1 : clamp(elapsed / transitionSeconds, 0, 1)
   const revealCount = Math.min(segment.visual.reveal.length, Math.floor(transitionProgress * segment.visual.reveal.length + Number.EPSILON))
   const scene = definition.scenes.find((entry) => entry.id === segment.scene_id)
+  if (scene?.model.kind === 'text_card' && Object.keys(overrides).length) throw new RangeError('Text cards have no numerical overrides.')
   const timing = scene ? timingInputs(scene, overrides) : undefined
   const quadratic = scene ? quadraticInputs(scene, overrides) : undefined
   return {

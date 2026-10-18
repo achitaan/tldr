@@ -27,6 +27,17 @@ class EvidenceTests(TestCase):
                                          'rationale': 'Reading a timing diagram is explicitly assumed.'}]
         return draft, evidence_map
 
+    def test_text_card_rejects_numeric_assertions_cleanly(self):
+        _, mapping = self.draft_and_map()
+        definition = copy.deepcopy(self.definition)
+        definition['scenes'][0]['model'] = {'kind':'text_card','version':1,'inputs':{'text':'An explanation.','latex':''}}
+        definition['scenes'][0]['object_ids'] = ['card']
+        for segment in definition['segments']:
+            segment['visual'] = {'focus':'card','reveal':['card'],'transition_seconds':0}
+        mapping['assertions'] = [{'claim_id':'claim1','scene_id':'timing','kind':'text_card','output':'value','expected':0,'unit':'text'}]
+        with self.assertRaisesRegex(ValueError, 'kind and output'):
+            check_map(definition, mapping, self.course.pk)
+
     def review_body(self, draft, snapshot, decision='approve'):
         return {'draft_version': draft.version, 'snapshot_id': snapshot.pk,
                 'definition_hash': snapshot.definition_hash, 'decision': decision,

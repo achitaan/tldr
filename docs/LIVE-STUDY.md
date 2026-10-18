@@ -102,3 +102,7 @@ This release bounds generation to manually selected accepted evidence and two mo
 See [LIVE-VERIFICATION.md](LIVE-VERIFICATION.md) for actual results and exact commands. The local authored pipeline, original-source transcription, deterministic models, publication, playback, practice, and exports have been exercised. Independent review approved the implementation with follow-ups.
 
 Human listening, learning efficacy, real provider quality, and operating-system background-tab recovery are not established. The manifest records human listening as pending. No model training, public hosting, Brightspace ingestion, universal simulator, push, or publication is included. The committed Cinema/Margin UI coexists with the Study reader; switching workspaces pauses hidden playback and preserves reader and chat state. Future UI changes require another integration.
+
+## Consolidated navigation and portrait Shorts
+
+The study reader now appears under Notes and Lessons. The existing live lesson format and landscape exporter remain supported. Course Shorts use a separate immutable revision format and portrait compiler; see [Shorts](SHORTS.md).

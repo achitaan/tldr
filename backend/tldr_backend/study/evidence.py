@@ -149,7 +149,7 @@ def check_map(definition, evidence_map, course_id):
             raise ValueError('Assertion claim must be narrated in its selected scene.')
         model = scenes[sid]['model']
         outputs = evaluate_model(model)
-        allowed = {'required_start_ps', 'required_end_ps', 'setup_margin_ps', 'hold_margin_ps', 'passes'} if model['kind'] == 'timing_interval' else {'value', 'next_value', 'secant', 'derivative'}
+        allowed = {'required_start_ps', 'required_end_ps', 'setup_margin_ps', 'hold_margin_ps', 'passes'} if model['kind'] == 'timing_interval' else {'value', 'next_value', 'secant', 'derivative'} if model['kind'] == 'quadratic_derivative' else set()
         output = assertion['output']
         if not isinstance(output, str) or output not in allowed or assertion['kind'] != model['kind']:
             raise ValueError('Assertion kind and output must match the selected model.')

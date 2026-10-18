@@ -11,7 +11,12 @@ class LocalOnlyMiddleware:
             return JsonResponse({'detail': 'TLDR only accepts local connections.'}, status=403)
         if origin and origin not in settings.LOCAL_ORIGINS:
             return JsonResponse({'detail': 'Origin is not allowed.'}, status=403)
-        if request.headers.get('Sec-Fetch-Site') == 'cross-site' and not origin:
+        oauth_navigation = (
+            request.method == 'GET' and request.path == '/api/youtube/callback/'
+            and request.headers.get('Sec-Fetch-Mode') == 'navigate'
+            and request.headers.get('Sec-Fetch-Dest') == 'document'
+        )
+        if request.headers.get('Sec-Fetch-Site') == 'cross-site' and not origin and not oauth_navigation:
             return JsonResponse({'detail': 'Cross-site requests are not allowed.'}, status=403)
         response = HttpResponse(status=204) if request.method == 'OPTIONS' else self.get_response(request)
         if origin:

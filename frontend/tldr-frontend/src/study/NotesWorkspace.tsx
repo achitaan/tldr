@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { MathText } from '../components/MathText'
 import { studyApi } from './api'
 import { evaluate, stableTimeForSegment } from './model'
@@ -11,10 +11,15 @@ type Props = {
   liveRevision?: LiveRevision
   onJobCreated: (job: StudyJob) => void
   onNotice: (text: string) => void
-  onNavigate?: (segmentId: string) => void
+  onNavigate?: (binding: { revisionId: number; segmentId: string }) => void
+  onRevisionChange?: (revision?: ContentRevision) => void
+  onDirtyChange?: (dirty: boolean) => void
+  onMakeShorts?: (revision: ContentRevision) => void
+  focusRevisionId?: number
 }
 
-export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate }: Props) {
+export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onRevisionChange, onDirtyChange, onMakeShorts, focusRevisionId }: Props) {
+  const headingId = useId()
   const [revisions, setRevisions] = useState<ContentRevision[]>([])
   const [revisionId, setRevisionId] = useState<number>()
   const [document, setDocument] = useState<ContentDocument>()
@@ -26,8 +31,9 @@ export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate }: P
   const [popoutBlock, setPopoutBlock] = useState<string>()
   const headingRef = useRef<HTMLHeadingElement>(null)
 
+  const sourceId = source?.id
   useEffect(() => {
-    if (!source) {
+    if (sourceId === undefined) {
       setRevisions([])
       setRevisionId(undefined)
       setDocument(undefined)
@@ -36,18 +42,34 @@ export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate }: P
     }
     const controller = new AbortController()
     setError(undefined)
-    studyApi.contentRevisions(source.id, controller.signal).then((items) => {
+    setRevisions([])
+    setRevisionId(undefined)
+    setDocument(undefined)
+    setIsProposal(false)
+    studyApi.contentRevisions(sourceId, controller.signal).then((items) => {
       setRevisions(items)
-      setRevisionId(items[0]?.id)
-      setDocument(items[0] ? structuredClone(items[0].document) : undefined)
+      const accepted = [...items].filter((item) => item.accepted).sort((a, b) => b.number - a.number)[0]
+      setRevisionId(accepted?.id)
+      setDocument(accepted ? structuredClone(accepted.document) : undefined)
       setIsProposal(false)
     }).catch((nextError) => {
       if (!controller.signal.aborted && nextError instanceof Error && nextError.name !== 'AbortError') setError(nextError.message)
     })
     return () => controller.abort()
-  }, [source])
+  }, [sourceId])
 
   const revision = revisions.find((item) => item.id === revisionId)
+  const pendingCount = revisions.filter((item) => !item.accepted).length
+  const dirty = isProposal || Boolean(revision && document && JSON.stringify(document) !== JSON.stringify(revision.document))
+  useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
+  useEffect(() => () => onDirtyChange?.(false), [onDirtyChange])
+  useEffect(() => { onRevisionChange?.(isProposal ? undefined : revision) }, [isProposal, onRevisionChange, revision])
+  useEffect(() => {
+    if (focusRevisionId === revisionId || focusRevisionId === undefined || !revisions.some((item) => item.id === focusRevisionId)) return
+    selectRevision(focusRevisionId)
+  // selectRevision intentionally reads the current revision list.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusRevisionId, revisions])
   const selectRevision = (id: number) => {
     const next = revisions.find((item) => item.id === id)
     setRevisionId(id)
@@ -95,22 +117,23 @@ export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate }: P
   if (error) return <EmptyNotes title="Notes could not be loaded" detail={error} />
   if (!document) return (
     <section className="notes-empty">
-      <span className="study-eyebrow">Structured notes</span><h2>{source.title}</h2>
-      <p>This source has no structured content revision yet.</p>
-      <button className="study-button primary" type="button" disabled={Boolean(busy)} onClick={() => void extract()}>{busy === 'extract' ? 'Starting…' : 'Extract a proposal'}</button>
+      <span className="study-eyebrow">Original source fallback</span><h2>{source.title}</h2>
+      <p>{pendingCount ? `${pendingCount} structured revision${pendingCount === 1 ? ' is' : 's are'} pending review. Notes continue to show the original source until a revision is accepted.` : 'This source has no accepted structured notes yet.'}</p>
+      <OriginalFallback source={source} />
+      {pendingCount > 0 && <label className="pending-revision-select">Review pending revision<select defaultValue="" onChange={(event) => { if (event.target.value) selectRevision(Number(event.target.value)) }}><option value="">Choose a revision</option>{[...revisions].filter((item) => !item.accepted).sort((a, b) => b.number - a.number).map((item) => <option key={item.id} value={item.id}>v{item.number} · pending</option>)}</select></label>}
+      <button className="study-button primary" type="button" disabled={Boolean(busy)} onClick={() => void extract()}>{busy === 'extract' ? 'Starting…' : pendingCount ? 'Extract another proposal' : 'Extract a proposal'}</button>
     </section>
   )
 
   return (
-    <section className="notes-workspace" aria-labelledby="notes-title">
+    <section className="notes-workspace" aria-labelledby={headingId}>
       <header className="notes-toolbar">
-        <div><span className="study-eyebrow">Structured notes</span><h2 id="notes-title" ref={headingRef} tabIndex={-1}>{document.title || source.title}</h2><p>{!isProposal && revision ? `Revision ${revision.number} · ${revision.accepted ? 'Accepted' : 'Awaiting review'} · source digest ${revision.source_digest.slice(0, 12)}` : `Unsaved extraction proposal · review required${revision ? ` · based on revision ${revision.number}` : ''}`}</p></div>
+        <div><span className="study-eyebrow">Structured notes</span><h2 id={headingId} ref={headingRef} tabIndex={-1}>{document.title || source.title}</h2><p>{!isProposal && revision ? `Revision ${revision.number} · ${revision.accepted ? 'Accepted' : 'Awaiting review'} · source digest ${revision.source_digest.slice(0, 12)}${pendingCount ? ` · ${pendingCount} pending` : ''}` : `Unsaved extraction proposal · review required${revision ? ` · based on revision ${revision.number}` : ''}`}</p></div>
         <div className="study-actions">
-          {!isProposal && revision && <label>Revision<select value={revision.id} onChange={(event) => selectRevision(Number(event.target.value))}>{revisions.map((item) => <option key={item.id} value={item.id}>v{item.number} · {item.accepted ? 'accepted' : item.document.blocks.some((block) => block.review === 'uncertain') ? 'uncertain' : 'pending'}</option>)}</select></label>}
+          {!isProposal && revision && <label>Revision<select value={revision.id} onChange={(event) => selectRevision(Number(event.target.value))}>{[...revisions].sort((a, b) => b.number - a.number).map((item) => <option key={item.id} value={item.id}>v{item.number} · {item.accepted ? 'accepted' : item.document.blocks.some((block) => block.review === 'uncertain') ? 'uncertain' : 'pending'}</option>)}</select></label>}
           {isProposal && <button className="study-button" type="button" onClick={() => { if (revision) selectRevision(revision.id); else { setDocument(undefined); setIsProposal(false) } }}>Discard proposal</button>}
-          <button className="study-button" type="button" aria-pressed={compare} onClick={() => setCompare((value) => !value)}>{compare ? 'Hide original' : 'Compare original'}</button>
-          <button className="study-button" type="button" aria-pressed={editing} onClick={() => setEditing((value) => !value)}>{editing ? 'Read preview' : 'Correct notes'}</button>
-          {!isProposal && revision && <a className="study-button" href={studyApi.contentTexUrl(revision.id)} download>Export TeX</a>}
+          {!isProposal && revision?.accepted && onMakeShorts && <button className="study-button primary" type="button" onClick={() => onMakeShorts(revision)}>Make Shorts</button>}
+          <details className="notes-authoring-actions"><summary className="study-button">Notes actions</summary><div><button className="study-button" type="button" aria-pressed={compare} onClick={() => setCompare((value) => !value)}>{compare ? 'Hide original' : 'Compare original'}</button><button className="study-button" type="button" aria-pressed={editing} onClick={() => setEditing((value) => !value)}>{editing ? 'Read preview' : 'Correct notes'}</button>{!isProposal && revision && <a className="study-button" href={studyApi.contentTexUrl(revision.id)} download>Export TeX</a>}<button className="study-button" type="button" disabled={Boolean(busy)} onClick={() => void extract()}>{busy === 'extract' ? 'Extracting…' : 'Extract proposal'}</button></div></details>
         </div>
       </header>
       <div className={compare ? 'notes-reader compare' : 'notes-reader'}>
@@ -145,10 +168,10 @@ function EmptyNotes({ title, detail }: { title: string; detail: string }) {
   return <section className="notes-empty"><span className="study-eyebrow">Structured notes</span><h2>{title}</h2><p>{detail}</p></section>
 }
 
-function NoteBlock({ block, editing, revision, liveRevision, page, onChange, onPopout, onNavigate }: { block: ContentBlock; editing: boolean; revision?: ContentRevision; liveRevision?: LiveRevision; page?: SourcePageSummary; onChange: (block: ContentBlock) => void; onPopout: () => void; onNavigate?: (segmentId: string) => void }) {
+function NoteBlock({ block, editing, revision, liveRevision, page, onChange, onPopout, onNavigate }: { block: ContentBlock; editing: boolean; revision?: ContentRevision; liveRevision?: LiveRevision; page?: SourcePageSummary; onChange: (block: ContentBlock) => void; onPopout: () => void; onNavigate?: (binding: { revisionId: number; segmentId: string }) => void }) {
   return (
     <article className={`note-block ${block.review}`} id={`note-${block.id}`}>
-      <div className="note-block-meta"><span>{block.kind} · page {page?.number ?? String(block.page_id)}</span><span className={`review-state ${block.review}`}>{block.review}</span></div>
+      <div className="note-block-meta"><span>{block.kind} · page {page?.number ?? String(block.page_id)} · {block.provenance}</span><span className={`review-state ${block.review}`}>{block.review}</span></div>
       {block.issues.length > 0 && <ul className="note-issues">{block.issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>}
       {editing ? <BlockEditor block={block} onChange={onChange} /> : <BlockContent block={block} />}
       {!editing && page?.image_url && (block.kind === 'figure' || block.bbox) && <SourceVisual block={block} page={page} />}
@@ -234,7 +257,11 @@ function OriginalColumn({ source, document }: { source: SourceSummary; document:
   return <aside className="notes-original" aria-label="Original extraction comparison"><div className="notes-original-heading"><span className="study-eyebrow">Original comparison</span><h3>{source.title}</h3>{(source.original_url || source.source_url) && <a href={source.original_url || source.source_url} target="_blank" rel="noreferrer">Open original source</a>}</div>{pages.map((pageId) => { const page = source.pages?.find((item) => String(item.id) === pageId || String(item.number) === pageId); const raw = document.blocks.filter((block) => String(block.page_id) === pageId).map((block) => block.raw).join('\n\n'); return <section key={pageId}><h4>Page {page?.number ?? pageId}</h4><pre>{page?.original_text || page?.text || raw || 'Original text is unavailable.'}</pre></section> })}</aside>
 }
 
-function BoundVisual({ revision, blockId, liveRevision, popout = false, onPopout, onClose, onNavigate }: { revision: ContentRevision; blockId: string; liveRevision: LiveRevision; popout?: boolean; onPopout?: () => void; onClose?: () => void; onNavigate?: (segmentId: string) => void }) {
+function OriginalFallback({ source }: { source: SourceSummary }) {
+  return <div className="notes-original-fallback" aria-label="Original source text">{source.pages?.length ? source.pages.map((page) => <section key={page.id}><h3>Page {page.number}</h3><MathText text={page.original_text || page.text || 'Original text is unavailable.'} /></section>) : <p>Original text is still being prepared.</p>}</div>
+}
+
+function BoundVisual({ revision, blockId, liveRevision, popout = false, onPopout, onClose, onNavigate }: { revision: ContentRevision; blockId: string; liveRevision: LiveRevision; popout?: boolean; onPopout?: () => void; onClose?: () => void; onNavigate?: (binding: { revisionId: number; segmentId: string }) => void }) {
   const [overrides, setOverrides] = useState<Record<string, number>>({})
   const [reset, setReset] = useState(0)
   const binding = liveRevision.live_definition.bindings.find((item) => item.content_revision_id === revision.id && item.block_id === blockId)
@@ -244,5 +271,5 @@ function BoundVisual({ revision, blockId, liveRevision, popout = false, onPopout
   const evaluation = evaluate(liveRevision.live_definition, liveRevision.live_manifest, time, overrides)
   const visual = <><StudyDiagram evaluation={evaluation} label={`Visual bound to segment ${segment.id}`} /><ModelControls key={reset} evaluation={evaluation} overrides={overrides} onChange={setOverrides} /><button className="study-button compact" type="button" onClick={() => { setOverrides({}); setReset((value) => value + 1) }}>Restore example</button></>
   if (popout) return <div className="study-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose?.() }}><section className="study-modal" role="dialog" aria-modal="true" aria-labelledby="bound-visual-title"><header><div><span className="study-eyebrow">Explicit source binding</span><h2 id="bound-visual-title">Segment {segment.id}</h2><p>This visual is bound to content revision {revision.number}, block {blockId}.</p></div><button className="study-button" type="button" autoFocus onClick={onClose}>Close</button></header>{visual}</section></div>
-  return <div className="bound-visual"><div><strong>Lesson visual · segment {segment.id}</strong><span>Explicitly bound to this block</span></div>{visual}<button className="study-button compact" type="button" onClick={onPopout}>Open visual</button>{onNavigate && <button className="study-button compact" type="button" onClick={() => onNavigate(segment.id)}>Go to explanation</button>}</div>
+  return <div className="bound-visual"><div><strong>Lesson visual · segment {segment.id}</strong><span>Explicitly bound to this block</span></div>{visual}<button className="study-button compact" type="button" onClick={onPopout}>Open visual</button>{onNavigate && <button className="study-button compact" type="button" onClick={() => onNavigate({ revisionId: revision.id, segmentId: segment.id })}>Go to explanation</button>}</div>
 }

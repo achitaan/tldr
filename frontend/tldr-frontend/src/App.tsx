@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { shortSourceReferences } from './shorts/sourceReferences'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   IconActivity,
   IconBook2,
@@ -19,13 +20,18 @@ import { SourceWorkspace } from './components/SourceWorkspace'
 import { StudyTools } from './components/StudyTools'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { LiveStudyWorkspace } from './study/LiveStudyWorkspace'
+import { NotesWorkspace } from './study/NotesWorkspace'
+import { studyApi } from './study/api'
+import type { ContentRevision, LiveDefinition, LiveRevision } from './study/types'
+import { ShortsWorkspace } from './shorts/ShortsWorkspace'
+import type { MakeShortsContext, ShortBinding, ShortRevision } from './shorts/types'
 import { StudySidebar, type StudySidebarTab, type ReadingSelection } from './components/NotesMargin'
 import { TextbookOutline } from './components/TextbookOutline'
 import { CourseSidebar } from './components/CourseSidebar'
 import type { SceneReferences } from './lib/sceneSources'
 import { api, loadCourseBundle } from './lib/api'
 import { bundleForDemoCourse, demoCourses, demoStatus } from './data/demo'
-import type { CitationTarget, Course, CourseBundle, Job, Region, ServiceStatus } from './types'
+import type { CitationTarget, Course, CourseBundle, Job, LessonRevision, Region, ServiceStatus, Source } from './types'
 
 const demoMode = new URLSearchParams(window.location.search).get('demo') === '1'
   || import.meta.env.VITE_DEMO_MODE === 'true'
@@ -35,7 +41,8 @@ const initialRevision = initialRevisionText && /^\d+$/.test(initialRevisionText)
   ? Number(initialRevisionText) : undefined
 
 const emptyBundle: CourseBundle = { sources: [], conversations: [], lessons: [], jobs: [], studyItems: [] }
-type WorkspaceTab = 'sources' | 'lessons' | 'study' | 'reader'
+type WorkspaceTab = 'notes' | 'lessons' | 'shorts' | 'study'
+type LessonOption = { key: string; format: 'legacy_manim' | 'live_scene_v1'; lessonId: number; revisionId?: number; title: string; revisionNumber?: number }
 
 export default function App() {
   const [courses, setCourses] = useState<Course[]>(demoMode ? demoCourses : [])
@@ -62,6 +69,7 @@ export default function App() {
     catch { return 'light' }
   })
   const [notice, setNotice] = useState<string | undefined>()
+  const [workspaceDirty, setWorkspaceDirty] = useState(false)
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -147,6 +155,7 @@ export default function App() {
       setNotice('The public demo does not create or save courses.')
       return
     }
+    if (activeCourseId !== undefined && workspaceDirty && !window.confirm('Discard the unsaved workspace draft and create a new course?')) return
     try {
       const created = await api.createCourse({ name, description: '' })
       setCourses((items) => [...items, created])
@@ -188,7 +197,7 @@ export default function App() {
         ) : !activeCourse ? (
           <FirstCourse onCreate={(name) => void createCourse(name)} />
         ) : (
-          <CourseWorkspace key={String(activeCourse.id)} course={activeCourse} courses={courses} sidebarOpen={railOpen} narrow={narrow} onCloseSidebar={closeSidebar} status={status} demo={demoMode} onSelectCourse={(id) => { setActiveCourseId(id); if (narrow) closeSidebar() }} onCreateCourse={(name) => void createCourse(name)} onStatusChange={setStatus} onNotice={setNotice} onCourseDeleted={() => {
+          <CourseWorkspace key={String(activeCourse.id)} course={activeCourse} courses={courses} sidebarOpen={railOpen} narrow={narrow} onCloseSidebar={closeSidebar} status={status} demo={demoMode} onDirtyChange={setWorkspaceDirty} onSelectCourse={(id) => { if (id === activeCourse.id) return; if (workspaceDirty && !window.confirm('Discard unsaved notes or lesson work and switch courses?')) return; setWorkspaceDirty(false); setActiveCourseId(id); if (narrow) closeSidebar() }} onCreateCourse={(name) => void createCourse(name)} onStatusChange={setStatus} onNotice={setNotice} onCourseDeleted={() => {
             const remaining = courses.filter((entry) => entry.id !== activeCourse.id)
             setCourses(remaining)
             setActiveCourseId(remaining[0]?.id)
@@ -200,95 +209,169 @@ export default function App() {
   )
 }
 
-function CourseWorkspace({ course, courses, sidebarOpen, narrow, onCloseSidebar, status, demo, onSelectCourse, onCreateCourse, onStatusChange, onNotice, onCourseDeleted }: { course: Course; courses: Course[]; sidebarOpen: boolean; narrow: boolean; onCloseSidebar: () => void; status?: ServiceStatus; demo: boolean; onSelectCourse: (id: Course['id']) => void; onCreateCourse: (name: string) => void; onStatusChange: (status: ServiceStatus) => void; onNotice: (message: string) => void; onCourseDeleted: () => void }) {
+function CourseWorkspace({ course, courses, sidebarOpen, narrow, onCloseSidebar, status, demo, onSelectCourse, onCreateCourse, onStatusChange, onNotice, onCourseDeleted, onDirtyChange }: { course: Course; courses: Course[]; sidebarOpen: boolean; narrow: boolean; onCloseSidebar: () => void; status?: ServiceStatus; demo: boolean; onSelectCourse: (id: Course['id']) => void; onCreateCourse: (name: string) => void; onStatusChange: (status: ServiceStatus) => void; onNotice: (message: string) => void; onCourseDeleted: () => void; onDirtyChange: (dirty: boolean) => void }) {
   const [bundle, setBundle] = useState<CourseBundle>(demo ? bundleForDemoCourse(course.id) : emptyBundle)
   const [loading, setLoading] = useState(!demo)
-  const [error, setError] = useState<string | undefined>()
-  const initialLessonView = String(course.id) === initialCourse && initialRevision !== undefined
-  const initialReaderView = new URLSearchParams(window.location.search).get('reader') === '1' && !demo
-  const [tab, setTab] = useState<WorkspaceTab>(initialReaderView ? 'reader' : initialLessonView ? 'lessons' : 'sources')
-  const initialWorkspaceResolved = useRef(initialLessonView || initialReaderView)
+  const [error, setError] = useState<string>()
+  const [tab, setTab] = useState<WorkspaceTab>(initialRevision !== undefined && String(course.id) === initialCourse ? 'lessons' : 'notes')
+  const [notesMode, setNotesMode] = useState<'notes' | 'original'>('notes')
   const [showJobs, setShowJobs] = useState(false)
   const [chatOpen, setChatOpen] = useState(() => !narrow)
   const [marginTab, setMarginTab] = useState<StudySidebarTab>('sources')
   const [readingSelection, setReadingSelection] = useState<ReadingSelection>()
   const [sourceNavigation, setSourceNavigation] = useState<{ sourceId: CourseBundle['sources'][number]['id']; pageIndex: number }>()
-  const updateReadingSelection = useCallback((next: ReadingSelection) => setReadingSelection((current) => current?.sourceId === next.sourceId && current?.pageId === next.pageId ? current : next), [])
   const [selectedRegionIds, setSelectedRegionIds] = useState<Region['id'][]>([])
-  const [citationTarget, setCitationTarget] = useState<CitationTarget | undefined>()
+  const [citationTarget, setCitationTarget] = useState<CitationTarget>()
   const [attachmentRequest, setAttachmentRequest] = useState<ChatAttachmentRequest>()
-  const attachmentSequence = useRef(0)
   const [sceneReferences, setSceneReferences] = useState<SceneReferences>()
+  const [visibleShort, setVisibleShort] = useState<ShortRevision>()
+  const [shortReferences, setShortReferences] = useState<SceneReferences>()
+  const [focusRevisionId, setFocusRevisionId] = useState<string | number | undefined>(initialRevision)
+  const [focusContentRevisionId, setFocusContentRevisionId] = useState<number>()
+  const [activeNoteRevisionId, setActiveNoteRevisionId] = useState<number>()
+  const [notesLiveRevision, setNotesLiveRevision] = useState<LiveRevision>()
+  const [selectedLessonKey, setSelectedLessonKey] = useState('')
+  const [lessonSeekBinding, setLessonSeekBinding] = useState<{ revisionId: number; segmentId: string; sequence: number }>()
+  const [lessonAuthoring, setLessonAuthoring] = useState(false)
+  const [shortsContext, setShortsContext] = useState<MakeShortsContext>()
+  const [shortsRefreshKey, setShortsRefreshKey] = useState(0)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [notesDirty, setNotesDirty] = useState(false)
+  const [sourceDirty, setSourceDirty] = useState(false)
+  const [legacyDirty, setLegacyDirty] = useState(false)
+  const [liveDirty, setLiveDirty] = useState(false)
+  const [shortsDirty, setShortsDirty] = useState(false)
+  const attachmentSequence = useRef(0)
+  const lessonSeekSequence = useRef(0)
+  const bundleRef = useRef(bundle)
+  const viewRefs = useRef<Record<WorkspaceTab, HTMLDivElement | null>>({ notes: null, lessons: null, shorts: null, study: null })
+  const viewScroll = useRef<Record<WorkspaceTab, number>>({ notes: 0, lessons: 0, shorts: 0, study: 0 })
+  const anyDirty = notesDirty || sourceDirty || legacyDirty || liveDirty || shortsDirty
+  const lessonDirty = legacyDirty || liveDirty
+
+  useEffect(() => { onDirtyChange(anyDirty) }, [anyDirty, onDirtyChange])
+  useEffect(() => () => onDirtyChange(false), [onDirtyChange])
+
+  const activateTab = (nextTab: WorkspaceTab) => {
+    if (narrow) setChatOpen(false)
+    if (nextTab === tab) return
+    const currentView = viewRefs.current[tab]
+    if (currentView) viewScroll.current[tab] = currentView.scrollTop
+    setTab(nextTab)
+    window.requestAnimationFrame(() => {
+      const nextView = viewRefs.current[nextTab]
+      if (nextView) nextView.scrollTop = viewScroll.current[nextTab]
+    })
+  }
+
   const attachToTutor = (attachment: Omit<ChatAttachmentRequest, 'id'>) => {
     setAttachmentRequest({ ...attachment, id: ++attachmentSequence.current })
     setMarginTab('tutor')
     setChatOpen(true)
   }
-  const [focusRevisionId, setFocusRevisionId] = useState<string | number | undefined>(initialLessonView ? initialRevision : undefined)
-  const [confirmDelete, setConfirmDelete] = useState(false)
-  const [deleting, setDeleting] = useState(false)
-  const bundleRef = useRef(bundle)
-  const viewRefs = useRef<Record<WorkspaceTab, HTMLDivElement | null>>({ sources: null, lessons: null, study: null, reader: null })
-  const viewScroll = useRef<Record<WorkspaceTab, number>>({ sources: 0, lessons: 0, study: 0, reader: 0 })
-
-  const activateTab = (next: WorkspaceTab) => {
-    if (narrow) setChatOpen(false)
-    if (next === tab) return
-    const currentView = viewRefs.current[tab]
-    if (currentView) viewScroll.current[tab] = currentView.scrollTop
-    setTab(next)
-    window.requestAnimationFrame(() => {
-      const nextView = viewRefs.current[next]
-      if (nextView) nextView.scrollTop = viewScroll.current[next]
-    })
-  }
-
-  const openSource = (sourceId: CourseBundle['sources'][number]['id'], pageIndex?: number) => {
-    const source = bundle.sources.find((entry) => entry.id === sourceId)
-    const selectedPage = sourceId === readingSelection?.sourceId
-      ? source?.pages.findIndex((page) => page.id === readingSelection.pageId) ?? 0
-      : 0
-    setSourceNavigation({ sourceId, pageIndex: pageIndex ?? Math.max(0, selectedPage) })
-    activateTab('sources')
-    if (narrow) onCloseSidebar()
-  }
 
   const load = useCallback((signal: AbortSignal) => loadCourseBundle(course.id, signal), [course.id])
-
   useEffect(() => {
     if (demo) {
-      setBundle(bundleForDemoCourse(course.id))
+      const next = bundleForDemoCourse(course.id)
+      bundleRef.current = next
+      setBundle(next)
       return
     }
     const controller = new AbortController()
     let current = true
     setLoading(true)
     setError(undefined)
-    load(controller.signal)
-      .then((next) => { if (current) { bundleRef.current = next; setBundle(next) } })
-      .catch((nextError) => { if (current && nextError instanceof Error && nextError.name !== 'AbortError') setError(nextError.message) })
-      .finally(() => { if (current) setLoading(false) })
-    return () => {
-      current = false
-      controller.abort()
-    }
+    load(controller.signal).then((next) => {
+      if (!current) return
+      bundleRef.current = next
+      setBundle(next)
+    }).catch((nextError) => {
+      if (current && nextError instanceof Error && nextError.name !== 'AbortError') setError(nextError.message)
+    }).finally(() => { if (current) setLoading(false) })
+    return () => { current = false; controller.abort() }
   }, [course.id, demo, load])
 
+  const lessonOptions = useMemo<LessonOption[]>(() => bundle.lessons.flatMap<LessonOption>((lesson) => {
+    if (!lesson.revisions.length) return [{ key: 'live_scene_v1:' + lesson.id + ':draft', format: 'live_scene_v1' as const, lessonId: Number(lesson.id), title: lesson.title }]
+    return lesson.revisions.map((revision) => {
+      const format = revision.format ?? 'legacy_manim'
+      return { key: format + ':' + lesson.id + ':' + revision.id, format, lessonId: Number(lesson.id), revisionId: Number(revision.id), title: lesson.title, revisionNumber: revision.number }
+    })
+  }), [bundle.lessons])
+
+  const noteLiveCandidate = useMemo(() => {
+    if (activeNoteRevisionId === undefined) return undefined
+    return bundle.lessons.flatMap((lesson) => lesson.revisions.flatMap((revision) => {
+      const definition = (revision as LessonRevision & { live_definition?: LiveDefinition | null }).live_definition
+      const revisionId = Number(revision.id)
+      const lessonId = Number(lesson.id)
+      if (revision.format !== 'live_scene_v1' || !definition?.bindings.some((binding) => binding.content_revision_id === activeNoteRevisionId) || !Number.isFinite(revisionId) || !Number.isFinite(lessonId)) return []
+      return [{ lessonId, revisionId }]
+    })).sort((left, right) => right.revisionId - left.revisionId)[0]
+  }, [activeNoteRevisionId, bundle.lessons])
+  const noteLiveCandidateId = noteLiveCandidate?.revisionId
+  const noteLiveCandidateLessonId = noteLiveCandidate?.lessonId
+
   useEffect(() => {
-    if (loading || initialWorkspaceResolved.current) return
-    initialWorkspaceResolved.current = true
-    if (bundle.lessons.some((item) => item.revisions.some((revision) => revision.format !== 'live_scene_v1'))) setTab('lessons')
-  }, [bundle.lessons, loading])
+    setNotesLiveRevision(undefined)
+    if (demo || activeNoteRevisionId === undefined || noteLiveCandidateId === undefined || noteLiveCandidateLessonId === undefined) return
+    const controller = new AbortController()
+    studyApi.liveRevision(noteLiveCandidateId, controller.signal).then((revision) => {
+      if (controller.signal.aborted) return
+      const explicitlyBound = revision.id === noteLiveCandidateId
+        && revision.lesson === noteLiveCandidateLessonId
+        && revision.live_definition.bindings.some((binding) => binding.content_revision_id === activeNoteRevisionId)
+      if (explicitlyBound) setNotesLiveRevision(revision)
+    }).catch((nextError) => {
+      if (!controller.signal.aborted && nextError instanceof Error && nextError.name !== 'AbortError') onNotice(nextError.message)
+    })
+    return () => controller.abort()
+  }, [activeNoteRevisionId, demo, noteLiveCandidateId, noteLiveCandidateLessonId, onNotice])
+
+  useEffect(() => {
+    setShortReferences(undefined)
+    if (!visibleShort || visibleShort.course_id !== Number(course.id)) return
+    const controller = new AbortController()
+    const sourceIds = [...new Set((visibleShort.manifest.evidence?.sources as Array<{ source_id: number }> | undefined ?? []).map(item => item.source_id))]
+      .filter(id => bundle.sources.some(source => Number(source.id) === id))
+    Promise.all(sourceIds.map(id => studyApi.contentRevisions(id, controller.signal))).then(documents => {
+      if (!controller.signal.aborted) setShortReferences(shortSourceReferences(visibleShort, documents.flat(), bundle.sources))
+    }).catch(() => { /* General course sources stay available if exact content cannot load. */ })
+    return () => controller.abort()
+  }, [visibleShort, course.id, bundle.sources])
+
+  const handleNoteRevisionChange = useCallback((revision?: ContentRevision) => {
+    setActiveNoteRevisionId((current) => current === revision?.id ? current : revision?.id)
+  }, [])
+
+  useEffect(() => {
+    setReadingSelection((current) => current && bundle.sources.some((source) => source.id === current.sourceId) ? current : bundle.sources[0] ? { sourceId: bundle.sources[0].id, pageId: bundle.sources[0].pages[0]?.id } : undefined)
+  }, [bundle.sources])
+
+  useEffect(() => {
+    setSelectedLessonKey((current) => {
+      if (lessonOptions.some((option) => option.key === current)) return current
+      const requested = focusRevisionId === undefined ? undefined : lessonOptions.find((option) => String(option.revisionId) === String(focusRevisionId))
+      return requested?.key ?? lessonOptions[lessonOptions.length - 1]?.key ?? ''
+    })
+  }, [focusRevisionId, lessonOptions])
 
   const refreshBundle = useCallback(async () => {
     if (demo) return
     const next = await loadCourseBundle(course.id, new AbortController().signal)
     const previous = bundleRef.current
     const completed = next.jobs.find((job) => job.status === 'complete' && previous.jobs.some((old) => old.id === job.id && ['queued', 'running', 'paused'].includes(old.status)))
-    const revisionId = completed?.result?.revision_id
-    if (typeof revisionId === 'string' || typeof revisionId === 'number') {
-      setFocusRevisionId(revisionId)
-      setTab(completed?.kind === 'live_compile' || completed?.kind === 'live_export' ? 'reader' : 'lessons')
+    if (completed) {
+      const revisionId = completed.result?.revision_id
+      if (String(completed.kind).includes('short') || String(completed.kind).includes('youtube')) {
+        setShortsRefreshKey((value) => value + 1)
+      } else if (typeof revisionId === 'string' || typeof revisionId === 'number') {
+        setFocusRevisionId(revisionId)
+        setLessonAuthoring(false)
+        setTab('lessons')
+      }
     }
     bundleRef.current = next
     setBundle(next)
@@ -296,10 +379,8 @@ function CourseWorkspace({ course, courses, sidebarOpen, narrow, onCloseSidebar,
 
   useEffect(() => {
     if (demo || !bundle.jobs.some((job) => job.status === 'queued' || job.status === 'running')) return
-    let current = true
-    const run = () => void refreshBundle().catch(() => undefined)
-    const poll = window.setInterval(() => { if (current) run() }, 3000)
-    return () => { current = false; window.clearInterval(poll) }
+    const poll = window.setInterval(() => void refreshBundle().catch(() => undefined), 3000)
+    return () => window.clearInterval(poll)
   }, [bundle.jobs, demo, refreshBundle])
 
   useEffect(() => {
@@ -307,23 +388,126 @@ function CourseWorkspace({ course, courses, sidebarOpen, narrow, onCloseSidebar,
     setSelectedRegionIds((items) => items.filter((id) => validRegionIds.has(id)))
   }, [bundle.sources])
 
-  const pendingJobs = bundle.jobs.filter((job) => ['queued', 'running', 'paused'].includes(job.status)).length
-  const toggleRegion = (id: Region['id']) => {
-    const regionIds = selectedRegionIds.includes(id) ? selectedRegionIds.filter((entry) => entry !== id) : [...selectedRegionIds, id]
-    setSelectedRegionIds(regionIds)
-    attachToTutor({ regionIds })
-  }
   const updateBundle = (update: (value: CourseBundle) => CourseBundle) => setBundle((value) => {
     const next = update(value)
     bundleRef.current = next
     return next
   })
   const addJob = (job: Job) => updateBundle((value) => ({ ...value, jobs: [job, ...value.jobs.filter((entry) => entry.id !== job.id)] }))
-  const availableRefs = bundle.sources.flatMap((source) => source.pages.flatMap((page) => page.regions.map((region) => ({
-    id: `r${region.id}`,
-    regionId: region.id,
-    label: `${source.title}, p. ${page.number}: ${region.label || 'marked region'}`,
-  }))))
+  const pendingJobs = bundle.jobs.filter((job) => ['queued', 'running', 'paused'].includes(job.status)).length
+  const availableRefs = bundle.sources.flatMap((source) => source.pages.flatMap((page) => page.regions.map((region) => ({ id: 'r' + region.id, regionId: region.id, label: source.title + ', p. ' + page.number + ': ' + (region.label || 'marked region') }))))
+  const selectedLesson = lessonOptions.find((option) => option.key === selectedLessonKey)
+  const selectedSource = bundle.sources.find((source) => source.id === readingSelection?.sourceId) ?? bundle.sources[0]
+  const noteSource = useMemo(() => selectedSource && Number.isFinite(Number(selectedSource.id)) ? sourceSummary(selectedSource, Number(course.id)) : undefined, [course.id, selectedSource])
+  const legacyLessons = bundle.lessons.map((lesson) => ({ ...lesson, revisions: lesson.revisions.filter((revision) => (revision.format ?? 'legacy_manim') === 'legacy_manim') })).filter((lesson) => lesson.revisions.length > 0 || lesson.id === selectedLesson?.lessonId)
+
+  const requestSource = (sourceId: Source['id'], pageIndex = 0) => {
+    if (selectedSource && selectedSource.id !== sourceId && (notesDirty || sourceDirty) && !window.confirm('Discard unsaved note or source changes and open another source?')) return false
+    const source = bundle.sources.find((entry) => entry.id === sourceId)
+    setReadingSelection({ sourceId, pageId: source?.pages[pageIndex]?.id })
+    setSourceNavigation({ sourceId, pageIndex })
+    return true
+  }
+
+  const openSource = (sourceId: Source['id'], pageIndex?: number) => {
+    const source = bundle.sources.find((entry) => entry.id === sourceId)
+    const selectedPage = sourceId === readingSelection?.sourceId ? source?.pages.findIndex((page) => page.id === readingSelection.pageId) ?? 0 : 0
+    if (!requestSource(sourceId, pageIndex ?? Math.max(0, selectedPage))) return
+    activateTab('notes')
+    if (narrow) onCloseSidebar()
+  }
+
+  const requestLesson = (key: string) => {
+    if (key === selectedLessonKey) return true
+    if (lessonDirty && !window.confirm('Discard unsaved lesson changes and open another lesson revision?')) return false
+    setLegacyDirty(false)
+    setLiveDirty(false)
+    setSelectedLessonKey(key)
+    setLessonAuthoring(false)
+    return true
+  }
+
+  const openNoteBinding = (binding: { revisionId: number; segmentId: string }) => {
+    const revision = notesLiveRevision
+    const explicitlyBound = revision
+      && binding.revisionId === activeNoteRevisionId
+      && revision.live_definition.bindings.some((item) => item.content_revision_id === binding.revisionId && item.segment_id === binding.segmentId)
+      && revision.live_manifest.segments.some((segment) => segment.id === binding.segmentId)
+    if (!revision || !explicitlyBound) {
+      onNotice('The exact note-to-lesson binding is no longer available.')
+      return
+    }
+    const option = lessonOptions.find((item) => item.format === 'live_scene_v1' && item.revisionId === revision.id)
+    if (!option) {
+      onNotice('The exact bound lesson revision is no longer in this course.')
+      return
+    }
+    if (!requestLesson(option.key)) return
+    setLessonAuthoring(false)
+    setLessonSeekBinding({ revisionId: revision.id, segmentId: binding.segmentId, sequence: ++lessonSeekSequence.current })
+    activateTab('lessons')
+  }
+
+  const createLiveLesson = async () => {
+    if (lessonDirty && !window.confirm('Discard unsaved lesson changes and create a new lesson?')) return
+    const title = window.prompt('New lesson title')
+    if (!title?.trim()) return
+    try {
+      const created = await studyApi.createLiveLesson(Number(course.id), title.trim())
+      await refreshBundle()
+      setSelectedLessonKey('live_scene_v1:' + created.id + ':draft')
+      setLessonAuthoring(true)
+      setTab('lessons')
+      onNotice('Blank lesson created. Its script and evidence gates are ready for editing.')
+    } catch (nextError) {
+      onNotice(nextError instanceof Error ? nextError.message : 'The lesson could not be created.')
+    }
+  }
+
+  const makeShorts = (context: MakeShortsContext) => {
+    setShortsContext(context)
+    setTab('shorts')
+  }
+
+  const makeLegacyShorts = async (revision: LessonRevision) => {
+    try {
+      const sourceIds = [...new Set(revision.citations.map((citation) => Number(citation.source_id)).filter(Number.isFinite))]
+      const revisionSets = await Promise.all(sourceIds.map((sourceId) => studyApi.contentRevisions(sourceId)))
+      const contentRevisionIds = revisionSets.map((items) => [...items].filter((item) => item.accepted).sort((a, b) => b.number - a.number)[0]?.id).filter((id): id is number => id !== undefined)
+      if (!contentRevisionIds.length) { onNotice('Accept the lesson sources in Notes before creating Shorts.'); return }
+      makeShorts({ kind: 'lesson', lessonRevisionId: Number(revision.id), contentRevisionIds, label: revision.spec.title })
+    } catch (nextError) { onNotice(nextError instanceof Error ? nextError.message : 'The lesson sources could not be resolved.') }
+  }
+
+  const openShortBinding = async (binding: ShortBinding) => {
+    if (binding.lessonRevisionId !== undefined) {
+      const option = lessonOptions.find((entry) => entry.revisionId === binding.lessonRevisionId)
+      if (option && requestLesson(option.key)) {
+        setLessonAuthoring(false)
+        setTab('lessons')
+      } else onNotice('The exact parent lesson revision is no longer in this course.')
+      return
+    }
+    if (binding.contentRevisionId !== undefined) {
+      try {
+        const results = await Promise.all(bundle.sources.filter((source) => Number.isFinite(Number(source.id))).map(async (source) => ({ source, revisions: await studyApi.contentRevisions(Number(source.id)) })))
+        const owner = results.find((entry) => entry.revisions.some((revision) => revision.id === binding.contentRevisionId))
+        if (owner && requestSource(owner.source.id)) {
+          setFocusContentRevisionId(binding.contentRevisionId)
+          setNotesMode('notes')
+          setTab('notes')
+        } else onNotice('The exact accepted note revision is no longer available.')
+      } catch (nextError) {
+        onNotice(nextError instanceof Error ? nextError.message : 'The bound explanation could not be opened.')
+      }
+    }
+  }
+
+  const toggleRegion = (id: Region['id']) => {
+    const regionIds = selectedRegionIds.includes(id) ? selectedRegionIds.filter((entry) => entry !== id) : [...selectedRegionIds, id]
+    setSelectedRegionIds(regionIds)
+    attachToTutor({ regionIds })
+  }
 
   const deleteCourse = async () => {
     if (demo) { onNotice('Demo courses are curated and cannot be removed.'); setConfirmDelete(false); return }
@@ -331,60 +515,79 @@ function CourseWorkspace({ course, courses, sidebarOpen, narrow, onCloseSidebar,
     try {
       await api.deleteCourse(course.id)
       onCourseDeleted()
-      onNotice(`Removed ${course.name}.`)
+      onNotice('Removed ' + course.name + '.')
     } catch (nextError) {
       onNotice(nextError instanceof Error ? nextError.message : 'Course could not be removed.')
     } finally { setDeleting(false) }
   }
 
   const sidebar = <CourseSidebar open={sidebarOpen} narrow={narrow} onClose={onCloseSidebar}>
-    <TextbookOutline courses={courses} activeCourseId={course.id} sources={bundle.sources} sourceId={readingSelection?.sourceId ?? bundle.sources[0]?.id} pageId={readingSelection?.pageId} onClose={onCloseSidebar} onSelectCourse={onSelectCourse} onCreateCourse={onCreateCourse} onSelectSource={openSource} onSelectPage={openSource} onOpenStudy={() => { activateTab('study'); if (narrow) onCloseSidebar() }} />
+    <TextbookOutline courses={courses} activeCourseId={course.id} sources={bundle.sources} sourceId={selectedSource?.id} pageId={readingSelection?.pageId} onClose={onCloseSidebar} onSelectCourse={onSelectCourse} onCreateCourse={onCreateCourse} onSelectSource={openSource} onSelectPage={openSource} onOpenStudy={() => { activateTab('study'); if (narrow) onCloseSidebar() }} />
   </CourseSidebar>
 
-  return (
-    <main id="main-workspace" className={`course-workspace workspace-${tab}`} data-workspace={tab} aria-busy={loading}>
-      <nav className="workspace-nav" aria-label="Course workspace sections">
-        <div>
-          <button className={tab === 'lessons' ? 'workspace-tab active' : 'workspace-tab'} type="button" aria-current={tab === 'lessons' ? 'page' : undefined} onClick={() => activateTab('lessons')}><IconMovie size={18} aria-hidden="true" /> Video</button>
-          <button className={tab === 'sources' ? 'workspace-tab active' : 'workspace-tab'} type="button" aria-current={tab === 'sources' ? 'page' : undefined} onClick={() => activateTab('sources')}><IconFileText size={18} aria-hidden="true" /> Notes</button>
-          {!demo && <button className={tab === 'reader' ? 'workspace-tab active' : 'workspace-tab'} type="button" aria-current={tab === 'reader' ? 'page' : undefined} onClick={() => activateTab('reader')}><IconBook2 size={18} aria-hidden="true" /> Study reader</button>}
-          <button className={tab === 'study' ? 'workspace-tab active' : 'workspace-tab'} type="button" aria-current={tab === 'study' ? 'page' : undefined} onClick={() => activateTab('study')}><IconBooks size={18} aria-hidden="true" /> Study tools</button>
-        </div>
-        <div className="course-actions">
-          <button className="activity-button tutor-toggle" type="button" aria-controls="study-sidebar" aria-expanded={chatOpen} onClick={() => setChatOpen((value) => !value)}><IconBook2 size={17} aria-hidden="true" /> {chatOpen ? 'Hide study sidebar' : 'Show study sidebar'}</button>
-          <button className="activity-button" type="button" onClick={() => setShowJobs(true)}><IconActivity size={18} aria-hidden="true" /> Activity {pendingJobs > 0 && <span>{pendingJobs}</span>}</button>
-          <details className="course-more"><summary className="activity-button">Course</summary><div><a className="activity-button" href={demo ? undefined : api.exportCourseUrl(course.id)} onClick={(event) => { if (demo) { event.preventDefault(); onNotice('Course export is available in the local app.') } }}><IconDownload size={17} aria-hidden="true" /> Export</a><button className="activity-button danger-ghost" type="button" onClick={() => setConfirmDelete(true)}><IconTrash size={17} aria-hidden="true" /> Remove course</button></div></details>
-        </div>
-      </nav>
+  return <main id="main-workspace" className={'course-workspace workspace-' + tab} data-workspace={tab} aria-busy={loading}>
+    <nav className="workspace-nav" aria-label="Course workspace sections">
+      <div>
+        <button className={tab === 'notes' ? 'workspace-tab active' : 'workspace-tab'} type="button" aria-current={tab === 'notes' ? 'page' : undefined} onClick={() => activateTab('notes')}><IconFileText size={18} aria-hidden="true" /> Notes</button>
+        <button className={tab === 'lessons' ? 'workspace-tab active' : 'workspace-tab'} type="button" aria-current={tab === 'lessons' ? 'page' : undefined} onClick={() => activateTab('lessons')}><IconMovie size={18} aria-hidden="true" /> Lessons</button>
+        {!demo && <button className={tab === 'shorts' ? 'workspace-tab active' : 'workspace-tab'} type="button" aria-current={tab === 'shorts' ? 'page' : undefined} onClick={() => activateTab('shorts')}><IconMovie size={18} aria-hidden="true" /> Shorts</button>}
+        <button className={tab === 'study' ? 'workspace-tab active' : 'workspace-tab'} type="button" aria-current={tab === 'study' ? 'page' : undefined} onClick={() => activateTab('study')}><IconBooks size={18} aria-hidden="true" /> Study tools</button>
+      </div>
+      <div className="course-actions">
+        <button className="activity-button tutor-toggle" type="button" aria-controls="study-sidebar" aria-expanded={chatOpen} onClick={() => setChatOpen((value) => !value)}><IconBook2 size={17} aria-hidden="true" /> {chatOpen ? 'Hide study sidebar' : 'Show study sidebar'}</button>
+        <button className="activity-button" type="button" onClick={() => setShowJobs(true)}><IconActivity size={18} aria-hidden="true" /> Activity {pendingJobs > 0 && <span>{pendingJobs}</span>}</button>
+        <details className="course-more"><summary className="activity-button">Course</summary><div><a className="activity-button" href={demo ? undefined : api.exportCourseUrl(course.id)} onClick={(event) => { if (demo) { event.preventDefault(); onNotice('Course export is available in the local app.') } }}><IconDownload size={17} aria-hidden="true" /> Export</a><button className="activity-button danger-ghost" type="button" onClick={() => setConfirmDelete(true)}><IconTrash size={17} aria-hidden="true" /> Remove course</button></div></details>
+      </div>
+    </nav>
 
-      <div className="course-study-layout">
-        {sidebar}
-        {loading ? <WorkspaceLoading /> : error ? <ServiceError message={error} /> : <div className={`workspace-body ${chatOpen ? '' : 'chat-collapsed'}`}>
+    <div className="course-study-layout">
+      {sidebar}
+      {loading ? <WorkspaceLoading /> : error ? <ServiceError message={error} /> : <div className={'workspace-body ' + (chatOpen ? '' : 'chat-collapsed')}>
         <div className="primary-pane">
-          <div ref={(node) => { viewRefs.current.sources = node }} className="workspace-view notes-view" hidden={tab !== 'sources'}>
-            <SourceWorkspace active={tab === 'sources'} courseId={course.id} sources={bundle.sources} demo={demo} citationTarget={citationTarget} navigationTarget={sourceNavigation} selectedRegionIds={selectedRegionIds} onReadingSelection={updateReadingSelection} onToggleRegion={toggleRegion} onSourcesChange={(sources) => updateBundle((value) => ({ ...value, sources }))} onRefresh={() => void refreshBundle()} onNotice={onNotice} />
+          <div ref={(node) => { viewRefs.current.notes = node }} className="workspace-view notes-view" hidden={tab !== 'notes'}>
+            <header className="unified-toolbar">
+              <label>Source<select value={String(selectedSource?.id ?? '')} onChange={(event) => { const source = bundle.sources.find((entry) => String(entry.id) === event.target.value); if (source) requestSource(source.id) }}>{bundle.sources.length ? bundle.sources.map((source) => <option key={source.id} value={String(source.id)}>{source.title}</option>) : <option value="">No sources</option>}</select></label>
+              <div className="source-mode-switch" role="group" aria-label="Notes display"><button className={notesMode === 'notes' ? 'segmented active' : 'segmented'} type="button" aria-pressed={notesMode === 'notes'} onClick={() => setNotesMode('notes')}>Notes</button><button className={notesMode === 'original' ? 'segmented active' : 'segmented'} type="button" aria-pressed={notesMode === 'original'} onClick={() => setNotesMode('original')}>Original</button></div>
+            </header>
+            <div hidden={notesMode !== 'notes'}><NotesWorkspace source={noteSource} liveRevision={notesLiveRevision} onJobCreated={addJob} onNotice={onNotice} onNavigate={openNoteBinding} onRevisionChange={handleNoteRevisionChange} onDirtyChange={setNotesDirty} focusRevisionId={focusContentRevisionId} onMakeShorts={(revision) => makeShorts({ kind: 'notes', contentRevisionId: revision.id, label: revision.document.title || selectedSource?.title || 'accepted notes' })} /></div>
+            <div hidden={notesMode !== 'original'}><SourceWorkspace active={tab === 'notes' && notesMode === 'original'} courseId={course.id} sources={bundle.sources} demo={demo} citationTarget={citationTarget} navigationTarget={sourceNavigation} selectedRegionIds={selectedRegionIds} onReadingSelection={(next) => setReadingSelection((current) => current?.sourceId === next.sourceId && current?.pageId === next.pageId ? current : next)} onToggleRegion={toggleRegion} onSourcesChange={(sources) => updateBundle((value) => ({ ...value, sources }))} onRefresh={() => void refreshBundle()} onNotice={onNotice} viewMode="reading" onDirtyChange={setSourceDirty} /></div>
           </div>
+
           <div ref={(node) => { viewRefs.current.lessons = node }} className="workspace-view video-view" hidden={tab !== 'lessons'}>
-            <LessonStudio active={tab === 'lessons'} courseId={course.id} lessons={bundle.lessons.map((lesson) => ({ ...lesson, revisions: lesson.revisions.filter((revision) => revision.format !== 'live_scene_v1') })).filter((lesson) => lesson.revisions.length > 0 || !bundle.lessons.find((original) => original.id === lesson.id)?.revisions.length)} sources={bundle.sources} demo={demo} availableRefs={availableRefs} focusRevisionId={focusRevisionId} onRefresh={() => void refreshBundle()} onLessonsChange={() => void refreshBundle()} onJobCreated={addJob} onSceneReferences={setSceneReferences} onVideoContext={(videoContext) => { attachToTutor({ videoContext }); onNotice('Lesson moment attached to the course chat.') }} onNotice={onNotice} />
+            <header className="unified-toolbar lesson-unified-toolbar">
+              <label>Lesson revision<select value={selectedLessonKey} onChange={(event) => requestLesson(event.target.value)} disabled={!lessonOptions.length}>{lessonOptions.length ? lessonOptions.map((option) => <option key={option.key} value={option.key}>{option.title}{option.revisionNumber ? ' · v' + option.revisionNumber : ' · draft'} · {option.format === 'live_scene_v1' ? 'live' : 'video'}</option>) : <option value="">No lessons</option>}</select></label>
+              <div className="study-actions"><button className="study-button" type="button" disabled={!selectedLesson} aria-pressed={lessonAuthoring} onClick={() => setLessonAuthoring((value) => !value)}>{lessonAuthoring ? 'Watch lesson' : 'Edit lesson'}</button><button className="study-button primary" type="button" onClick={() => void createLiveLesson()}>New lesson</button></div>
+            </header>
+            <div hidden={selectedLesson?.format === 'live_scene_v1'}><LessonStudio active={tab === 'lessons' && selectedLesson?.format !== 'live_scene_v1' && !lessonAuthoring} courseId={course.id} lessons={legacyLessons} sources={bundle.sources} demo={demo} availableRefs={availableRefs} focusRevisionId={selectedLesson?.format === 'legacy_manim' ? selectedLesson.revisionId : focusRevisionId} requestedMode={lessonAuthoring ? 'storyboard' : 'preview'} hideLessonPicker onRefresh={() => void refreshBundle()} onLessonsChange={() => void refreshBundle()} onJobCreated={addJob} onSceneReferences={setSceneReferences} onVideoContext={(videoContext) => { attachToTutor({ videoContext }); onNotice('Lesson moment attached to the course chat.') }} onNotice={onNotice} onDirtyChange={setLegacyDirty} onMakeShorts={(revision: LessonRevision) => void makeLegacyShorts(revision)} /></div>
+            {!demo && <div hidden={selectedLesson?.format !== 'live_scene_v1'}><LiveStudyWorkspace courseId={Number(course.id)} active={tab === 'lessons' && selectedLesson?.format === 'live_scene_v1' && !lessonAuthoring} view={lessonAuthoring ? 'script' : 'lesson'} selectedLessonId={selectedLesson?.lessonId} selectedRevisionId={selectedLesson?.revisionId} seekBinding={lessonSeekBinding} hideChrome onNotice={onNotice} onJobCreated={addJob} onDirtyChange={setLiveDirty} onMakeShorts={(revision) => makeShorts({ kind: 'lesson', lessonRevisionId: revision.id, contentRevisionIds: revision.live_definition.content_refs.map((ref) => ref.content_revision_id), label: revision.live_definition.title })} onContext={(context) => { attachToTutor({ videoContext: { ...context, label: 'Live lesson at ' + context.time_seconds.toFixed(1) + 's' } }); onNotice('Displayed model and lesson moment attached to the tutor.') }} /></div>}
           </div>
-          {!demo && <div ref={(node) => { viewRefs.current.reader = node }} className="workspace-view reader-view" hidden={tab !== 'reader'}>
-            <LiveStudyWorkspace courseId={Number(course.id)} active={tab === 'reader'} onNotice={onNotice} onJobCreated={addJob} onContext={(context) => { attachToTutor({ videoContext: { ...context, label: `Live lesson at ${context.time_seconds.toFixed(1)}s` } }); onNotice('Displayed model and lesson moment attached to the tutor.') }} />
-          </div>}
-          <div ref={(node) => { viewRefs.current.study = node }} className="workspace-view study-view" hidden={tab !== 'study'}>
-            <StudyTools courseId={course.id} items={bundle.studyItems} demo={demo} onItemsChange={(studyItems) => updateBundle((value) => ({ ...value, studyItems }))} onNotice={onNotice} />
-          </div>
+
+          {!demo && <div ref={(node) => { viewRefs.current.shorts = node }} className="workspace-view shorts-view" hidden={tab !== 'shorts'}><ShortsWorkspace courseId={Number(course.id)} active={tab === 'shorts'} context={shortsContext} onVisibleRevision={setVisibleShort} onContextConsumed={() => setShortsContext(undefined)} onOpenBinding={(binding) => void openShortBinding(binding)} onJobCreated={addJob} onNotice={onNotice} onDirtyChange={setShortsDirty} refreshKey={shortsRefreshKey} /></div>}
+
+          <div ref={(node) => { viewRefs.current.study = node }} className="workspace-view study-view" hidden={tab !== 'study'}><StudyTools courseId={course.id} items={bundle.studyItems} demo={demo} onItemsChange={(studyItems) => updateBundle((value) => ({ ...value, studyItems }))} onNotice={onNotice} /></div>
         </div>
+
         <div id="study-sidebar" className="chat-slot study-sidebar notes-margin" hidden={!chatOpen}>
-          <StudySidebar mode={tab === 'reader' ? 'study' : tab} tab={marginTab} onTab={setMarginTab} sources={bundle.sources} selection={readingSelection} sceneReferences={sceneReferences} studyItems={bundle.studyItems} onCitation={(target) => { setCitationTarget(target); activateTab('sources') }} onOpenStudy={() => activateTab('study')}>
-            <ChatPanel active={chatOpen && marginTab === 'tutor'} attachmentRequest={attachmentRequest} courseId={course.id} courseName={course.name} conversations={bundle.conversations} jobs={bundle.jobs} demo={demo} generationEnabled={status?.generation_enabled} onRegionSelectionChange={setSelectedRegionIds} onConversationCreated={(conversation) => updateBundle((value) => ({ ...value, conversations: [...value.conversations.filter((entry) => entry.id !== conversation.id), conversation] }))} onJobCreated={addJob} onCitation={(target) => { setCitationTarget(target); activateTab('sources') }} onNotice={onNotice} />
+          <StudySidebar mode={tab} tab={marginTab} onTab={setMarginTab} sources={bundle.sources} selection={readingSelection} sceneReferences={tab === 'shorts' ? shortReferences : sceneReferences} studyItems={bundle.studyItems} onCitation={(target) => { if (requestSource(target.sourceId, Math.max(0, bundle.sources.find((source) => source.id === target.sourceId)?.pages.findIndex((page) => page.id === target.pageId) ?? 0))) { setCitationTarget(target); setNotesMode('original'); activateTab('notes') } }} onOpenStudy={() => activateTab('study')}>
+            <ChatPanel active={chatOpen && marginTab === 'tutor'} attachmentRequest={attachmentRequest} courseId={course.id} courseName={course.name} conversations={bundle.conversations} jobs={bundle.jobs} demo={demo} generationEnabled={status?.generation_enabled} onRegionSelectionChange={setSelectedRegionIds} onConversationCreated={(conversation) => updateBundle((value) => ({ ...value, conversations: [...value.conversations.filter((entry) => entry.id !== conversation.id), conversation] }))} onJobCreated={addJob} onCitation={(target) => { if (requestSource(target.sourceId)) { setCitationTarget(target); setNotesMode('original'); activateTab('notes') } }} onNotice={onNotice} />
           </StudySidebar>
         </div>
       </div>}
-      </div>
-      {showJobs && <JobsPanel jobs={bundle.jobs} status={status} demo={demo} onClose={() => setShowJobs(false)} onJobsChange={(jobs) => updateBundle((value) => ({ ...value, jobs }))} onStatusChange={onStatusChange} onNotice={onNotice} />}
-      {confirmDelete && <ConfirmDialog title={`Remove ${course.name}?`} message="This removes all sources, conversations, lessons, jobs, and study items in the course. This cannot be undone." requiredText={course.name} confirmLabel="Remove course" busy={deleting} onCancel={() => setConfirmDelete(false)} onConfirm={() => void deleteCourse()} />}
-    </main>
-  )
+    </div>
+    {showJobs && <JobsPanel jobs={bundle.jobs} status={status} demo={demo} onClose={() => setShowJobs(false)} onJobsChange={(jobs) => updateBundle((value) => ({ ...value, jobs }))} onStatusChange={onStatusChange} onNotice={onNotice} />}
+    {confirmDelete && <ConfirmDialog title={'Remove ' + course.name + '?'} message={(anyDirty ? 'Unsaved work in this course will be discarded. ' : '') + 'This removes all sources, conversations, lessons, Shorts, jobs, and study items in the course. This cannot be undone.'} requiredText={course.name} confirmLabel="Remove course" busy={deleting} onCancel={() => setConfirmDelete(false)} onConfirm={() => void deleteCourse()} />}
+  </main>
+}
+
+function sourceSummary(source: Source, courseId: number) {
+  return {
+    id: Number(source.id),
+    course: courseId,
+    title: source.title,
+    source_url: source.source_url,
+    original_url: source.original_url,
+    pages: source.pages.map((page) => ({ id: page.id, number: page.number, text: page.text, original_text: page.original_text, image_url: page.image_url, width: page.width, height: page.height })),
+  }
 }
 
 function AppLoading() {

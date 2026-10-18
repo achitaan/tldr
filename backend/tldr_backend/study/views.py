@@ -134,14 +134,38 @@ def remove_lesson_files(lesson):
 
 def remove_course(course):
     await_idle(course.jobs.all())
-    for source in course.sources.all(): remove_source_files(source)
-    for lesson in course.lessons.all(): remove_lesson_files(lesson)
-    import shutil
-    cache=(settings.DATA_ROOT/'render_cache'/str(course.id)).resolve()
-    if cache.is_relative_to(settings.DATA_ROOT.resolve()): shutil.rmtree(cache,ignore_errors=True)
-    speech=(settings.DATA_ROOT/'live_speech_cache'/str(course.id)).resolve()
-    if speech.is_relative_to((settings.DATA_ROOT/'live_speech_cache').resolve()): shutil.rmtree(speech,ignore_errors=True)
-    course.delete()
+    with transaction.atomic():
+        # Resolve publishing-history protections before deleting any source bytes.
+        # A preflight ensures an unexpected protected relation leaves files intact.
+        from .youtube_models import YouTubeUpload, YouTubePreview
+        from django.db.models.deletion import Collector
+        YouTubeUpload.objects.filter(course=course).delete()
+        YouTubePreview.objects.filter(course=course).delete()
+        Collector(using='default').collect([course])
+        for source in course.sources.all(): remove_source_files(source)
+        for lesson in course.lessons.all(): remove_lesson_files(lesson)
+        import shutil
+        from .shorts_models import ShortRevision
+        for background in course.short_backgrounds.all():
+            background.file.delete(save=False)
+        shorts_root = (settings.MEDIA_ROOT / 'shorts').resolve()
+        for short in course.short_series.all().prefetch_related('shorts'):
+            for draft in short.shorts.all():
+                bundle = (shorts_root / str(draft.pk)).resolve()
+                if bundle.is_relative_to(shorts_root):
+                    shutil.rmtree(bundle, ignore_errors=True)
+        export_root = (settings.MEDIA_ROOT / 'short_exports').resolve()
+        for revision_id in ShortRevision.objects.filter(short__series__course=course).values_list('id', flat=True):
+            exports = (export_root / str(revision_id)).resolve()
+            if exports.is_relative_to(export_root):
+                shutil.rmtree(exports, ignore_errors=True)
+        cache=(settings.DATA_ROOT/'render_cache'/str(course.id)).resolve()
+        if cache.is_relative_to(settings.DATA_ROOT.resolve()): shutil.rmtree(cache,ignore_errors=True)
+        speech=(settings.DATA_ROOT/'live_speech_cache'/str(course.id)).resolve()
+        if speech.is_relative_to((settings.DATA_ROOT/'live_speech_cache').resolve()): shutil.rmtree(speech,ignore_errors=True)
+        short_speech=(settings.DATA_ROOT/'short_speech_cache'/str(course.id)).resolve()
+        if short_speech.is_relative_to((settings.DATA_ROOT/'short_speech_cache').resolve()): shutil.rmtree(short_speech,ignore_errors=True)
+        course.delete()
 
 class ScopedViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
@@ -231,6 +255,29 @@ class CourseViewSet(viewsets.ModelViewSet):
                 'reviews': list(EvidenceReview.objects.filter(snapshot__lesson__course=course).values()),
                 'scientific_correctness_verified': False,
             }, ensure_ascii=False, indent=2, default=str))
+            from .shorts_models import BackgroundAsset, ShortDraft, ShortRevision, ShortSeries, ShortSession
+            archive.writestr('shorts-state.json', json.dumps({
+                'series': list(ShortSeries.objects.filter(course=course).values()),
+                'drafts': list(ShortDraft.objects.filter(series__course=course).values()),
+                'revisions': list(ShortRevision.objects.filter(short__series__course=course).values()),
+                'sessions': list(ShortSession.objects.filter(series__course=course).values()),
+                'backgrounds': list(BackgroundAsset.objects.filter(course=course).values()),
+            }, ensure_ascii=False, indent=2, default=str))
+            for background in BackgroundAsset.objects.filter(course=course):
+                if background.file and Path(background.file.path).is_file():
+                    archive.write(background.file.path, f'shorts/backgrounds/{background.id}/' + Path(background.file.name).name)
+            for short_revision in ShortRevision.objects.filter(short__series__course=course):
+                for relative in short_revision.manifest.get('asset_hashes', {}):
+                    artifact = (settings.MEDIA_ROOT / relative).resolve()
+                    if artifact.is_relative_to(settings.MEDIA_ROOT.resolve()) and artifact.is_file():
+                        archive.write(artifact, f'shorts/{short_revision.short_id}/{short_revision.number}/bundle/' + Path(relative).name)
+                export_job = course.jobs.filter(kind='short_export', status='complete', payload__short_revision_id=short_revision.id).order_by('-id').first()
+                if export_job:
+                    export_url = export_job.result.get('video_url', '')
+                    if export_url.startswith(settings.MEDIA_URL):
+                        exported = (settings.MEDIA_ROOT / export_url.removeprefix(settings.MEDIA_URL)).resolve()
+                        if exported.is_relative_to(settings.MEDIA_ROOT.resolve()) and exported.is_file():
+                            archive.write(exported, f'shorts/{short_revision.short_id}/{short_revision.number}/short.mp4')
             for source in course.sources.all():
                 if source.original: archive.write(source.original.path,'originals/'+str(source.id)+'/'+Path(source.original.name).name)
                 for page in source.pages.all():
@@ -519,6 +566,8 @@ def resume(request):
 def delete_data(request):
     if request.data.get('confirm')!='DELETE ALL LOCAL DATA': return Response({'detail':'Explicit deletion confirmation is required.'},status=400)
     await_idle(Job.objects.all())
+    from .youtube import disconnect
+    disconnect()
     for course in Course.objects.all(): remove_course(course)
     from django.db import connection
     from .retrieval import ensure_fts
