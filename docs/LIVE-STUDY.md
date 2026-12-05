@@ -2,7 +2,7 @@
 
 This implementation adds structured Notes and a separate live lesson format to the existing React/Django application. The authored examples run with generation disabled. Original sources and legacy Manim lessons remain available.
 
-The implementation branch is `codex/tldr-implementation`, based on `4a45ec20f2b3138e320650e104211a604c4d98df`. Its managed checkout is `C:\Users\Achita\.codex\worktrees\tldr-implementation\tldr`. The committed UI update `55a5d75` from `codex/visual-study-tutor` is merged here, including its course outline, Video/Notes modes, light/dark theme, and persistent tutor chats. The original checkout was not edited.
+The implementation branch is `codex/tldr-implementation`, based on `4a45ec20f2b3138e320650e104211a604c4d98df`. Its managed checkout is `<implementation-worktree>`. The committed UI update `55a5d75` from `codex/visual-study-tutor` is merged here, including its course outline, Video/Notes modes, light/dark theme, and persistent tutor chats. The original checkout was not edited.
 
 ## Run the isolated examples
 
@@ -11,7 +11,7 @@ The prepared database and media are in `artifacts/live-data`. The local UI uses 
 From this worktree in PowerShell:
 
 ```powershell
-.\scripts\start-live.ps1 -Python 'C:\Users\Achita\Documents\ChatGPT\tldr\backend\.venv\Scripts\python.exe'
+.\scripts\start-live.ps1 -Python '<repo>\backend\.venv\Scripts\python.exe'
 ```
 
 The reused Python executable supplies dependencies; Django loads application code from this worktree. Alternatively, run the existing setup script here and omit `-Python`. The launcher checks its prerequisites, migrates only `artifacts/live-data`, and starts hidden API, worker, and Vite processes. It refuses occupied ports. Ctrl+C stops only its own process trees. `-CheckOnly` checks paths without starting services.
@@ -25,8 +25,8 @@ In this prepared copy, timing is lesson 9/revision 13, calculus is lesson 10/rev
 Use an empty, separate target. The preparation script copies media and makes a consistent SQLite backup; it excludes provider configuration and refuses to overwrite an existing workspace.
 
 ```powershell
-$py = 'C:\Users\Achita\Documents\ChatGPT\tldr\backend\.venv\Scripts\python.exe'
-& $py scripts/prepare_live_workspace.py --source-data 'C:\Users\Achita\Documents\ChatGPT\tldr\backend\tldr_backend\local_data' --target-data artifacts/live-data
+$py = '<repo>\backend\.venv\Scripts\python.exe'
+& $py scripts/prepare_live_workspace.py --source-data '<repo>\backend\tldr_backend\local_data' --target-data artifacts/live-data
 $env:TLDR_DATA_DIR = (Resolve-Path artifacts/live-data).Path
 Push-Location backend/tldr_backend
 & $py manage.py migrate --noinput
@@ -139,7 +139,7 @@ after importing configuration. It never copies or logs credentials or fills in
 billing/data-use acknowledgements. For this installation:
 
 ```powershell
-.\scripts\start-live.ps1 -Python 'C:\Users\Achita\Documents\ChatGPT\tldr\backend\.venv\Scripts\python.exe' -ConfigurationFile 'C:\Users\Achita\Documents\ChatGPT\tldr\.env.local'
+.\scripts\start-live.ps1 -Python '<repo>\backend\.venv\Scripts\python.exe' -ConfigurationFile '<repo>\.env.local'
 ```
 
 After restarting, `/api/status/` reports generation enabled with the existing

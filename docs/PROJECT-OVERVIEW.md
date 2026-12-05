@@ -335,7 +335,7 @@ Imports, tutor questions, storyboard generation, and rendering use persistent jo
 | Cancelled | Explicitly cancelled |
 | Paused | Work retained while generation is unavailable or a limit requires intervention |
 
-The worker has one generation/ingestion lane and one rendering lane. It supports bounded retries, cancellation, and recovery of interrupted running jobs at startup.
+The worker has one generation/ingestion lane and one rendering lane (`RENDER_KINDS` in `study/jobs.py`: `render`, `live_compile`, `live_export`, `short_export`, `youtube_upload`). It supports bounded retries, cancellation, and recovery of interrupted running jobs at startup.
 
 Completed scene and narration work can be reused. The authored chapter path also includes source, audio, and program identities in cache keys. An unchanged rerun should reuse completed work rather than repeatedly generate it.
 
@@ -436,7 +436,7 @@ Shared acceptance requirements:
 - Check switching modes, asking with context, citations, practice reveal/continue, and source-region selection using real ECE224 and calculus samples.
 - Keep provider failures and paused generation visible without making the study surface a configuration dashboard.
 
-Persistent reference images: [02 Cinema](../output/imagegen/tldr-ui-round-2/02-cinema.png) and [03 Margin](../output/imagegen/tldr-ui-round-2/03-margin.png).
+The original concept images were removed from the repository; the Cinema and Margin directions live on in the shipped UI.
 
 ### Other explored directions
 
@@ -457,7 +457,7 @@ Ten image mockups were generated for comparison. They remain useful references; 
 
 These are visual concepts. Their course text, references, and diagrams are placeholders and are not reviewed learning material. The selected Cinema and Margin directions have been adapted into the application using real course data; the other concepts remain unimplemented.
 
-The ten PNGs and their ZIP are stored under `output/imagegen/tldr-ui-round-2/`. Implementation should apply a coherent navigation, typography, spacing, and component system across the selected Cinema and Margin modes.
+Implementation should apply a coherent navigation, typography, spacing, and component system across the selected Cinema and Margin modes.
 
 ## 17. Local storage, cloud use, and cost boundaries
 
@@ -526,7 +526,6 @@ The local API base is `http://127.0.0.1:8765/api/`.
 | `scripts/` | Setup, startup, and verification helpers |
 | `docs/` | Design, contracts, verification, and implementation records |
 | `artifacts/` | Local generated evidence, logs, and working outputs |
-| `output/imagegen/tldr-ui-round-2/` | Ten new frontend concept images |
 
 ### Main API resource groups
 

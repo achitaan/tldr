@@ -52,7 +52,7 @@ retain the creator attribution. No unrelated social-video reposts are used.
 Run from the implementation worktree in PowerShell:
 
 ```powershell
-$py = 'C:\Users\Achita\Documents\ChatGPT\tldr\backend\.venv\Scripts\python.exe'
+$py = '<repo>\backend\.venv\Scripts\python.exe'
 $env:TLDR_DATA_DIR = Join-Path (Get-Location) 'artifacts/live-data'
 # Supply the downloaded creator recording and its retained metadata:
 & $py scripts/prepare_short_backgrounds.py --source artifacts/footage-source/batty-parkour.mp4 --metadata artifacts/footage-source/batty-parkour.info.json
