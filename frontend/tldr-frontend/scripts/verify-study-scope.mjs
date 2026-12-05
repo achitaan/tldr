@@ -125,7 +125,7 @@ try {
     await expect(picker.locator('option').filter({hasText:'Chapter B — hold'})).toHaveCount(0)
     await lessons.getByRole('button',{name:'Generate video',exact:true}).click()
     const generate = lessons.locator('.lesson-generation-panel')
-    await expect(generate).toContainText('Setup chapter · pages 22')
+    await expect(generate).toContainText('Setup chapter · Page 22')
     await generate.getByLabel('Lesson title',{exact:true}).fill('Setup lecture video')
     await expect(generate.getByRole('button',{name:'Generate video draft',exact:true})).toBeDisabled()
     await generate.getByLabel(/Send only this selection/).check()

@@ -2,6 +2,12 @@ import type { Lesson, LessonStudyScope, Source } from '../types'
 import type { ContentRevision, LiveDefinition } from '../study/types'
 
 export type ReadingScope = { mode: 'document' | 'pages' | 'chapter'; start: number; end: number; label: string }
+/** Leaving whole-document mode keeps every page selected until the learner narrows the range, instead of silently jumping to page 1. */
+export function scopeForModeChange(current: ReadingScope, mode: ReadingScope['mode'], source?: Source): ReadingScope {
+  if (mode === 'document' || current.mode !== 'document') return { ...current, mode }
+  const lastPage = Math.max(1, ...(source?.pages.map(page => page.number) ?? []))
+  return { mode, start: 1, end: lastPage, label: '' }
+}
 export const documentScope: ReadingScope = { mode: 'document', start: 1, end: 1, label: '' }
 
 /** Page numbers are presentation; IDs are the persistent source boundary. */

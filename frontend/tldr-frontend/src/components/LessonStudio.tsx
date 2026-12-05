@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  IconAlertTriangle,
   IconArrowRight,
   IconBook,
+  IconCheck,
   IconClock,
   IconMovie,
   IconPlayerPlay,
@@ -10,10 +12,12 @@ import {
 } from '../icons'
 import { api } from '../lib/api'
 import { newScene, rendererSpec, resolveLesson, storyboardErrors } from '../lib/lesson'
+import { activeCaptionCue, deriveLessonWorkflow, type CitationAudit, type LessonWorkflowState } from '../lib/lessonWorkflow'
 import { emptyTeachingPlan, teachingPlanForRevision, teachingPlanValidationKey, validationIsCurrent, validationRequest } from '../lib/teachingPlan'
-import type { Course, Job, Lesson, LessonChapter, LessonRevision, LessonSpec, LessonStudyScope, PracticeCheckpoint, Region, Source, TeachingPlan as TeachingPlanValue, TeachingPlanReport, VideoContext } from '../types'
+import type { CitationTarget, Course, Job, Lesson, LessonChapter, LessonRevision, LessonSpec, LessonStudyScope, PracticeCheckpoint, Region, ServiceStatus, Source, TeachingPlan as TeachingPlanValue, TeachingPlanReport, VideoContext } from '../types'
 import { MathText } from './MathText'
 import { ConfirmDialog } from './ConfirmDialog'
+import { LessonWorkflowBar } from './LessonWorkflowBar'
 import { SceneThumbnail, type SourceThumbnail } from './SceneThumbnail'
 import { TeachingPlan } from './TeachingPlan'
 import { sceneAtTime, sceneSeekTime, timelineSeconds } from '../lib/timeline'
@@ -24,9 +28,20 @@ type Props = {
   active: boolean
   courseId: Course['id']
   lessons: Lesson[]
+  jobs?: Job[]
+  status?: ServiceStatus
+  currentScope?: LessonStudyScope
   demo: boolean
   onLessonsChange: (lessons: Lesson[]) => void
   onJobCreated: (job: Job) => void
+  onRetryJob?: (job: Job) => Promise<void> | void
+  onCancelJob?: (job: Job) => Promise<void> | void
+  onResumeQuota?: () => Promise<void> | void
+  onRefreshStatus?: () => Promise<void> | void
+  onOpenActivity?: () => void
+  onOpenGenerate?: () => void
+  onCitation?: (target: CitationTarget) => void
+  onModeChange?: (mode: 'storyboard' | 'preview') => void
   onVideoContext: (context: VideoContext) => void
   onSceneReferences: (context: SceneReferences | undefined) => void
   onNotice: (message: string) => void
@@ -54,7 +69,7 @@ const blankSpec: LessonSpec = {
   }],
 }
 
-export function LessonStudio({ active, courseId, lessons, demo, onLessonsChange, onJobCreated, onVideoContext, onSceneReferences, onNotice, availableRefs, sources, focusRevisionId, onRefresh, requestedLessonId, requestedMode, hideLessonPicker = false, onDirtyChange, onMakeShorts }: Props) {
+export function LessonStudio({ active, courseId, lessons, jobs = [], status, currentScope, demo, onLessonsChange, onJobCreated, onRetryJob, onCancelJob, onResumeQuota, onRefreshStatus, onOpenActivity, onOpenGenerate, onCitation, onModeChange, onVideoContext, onSceneReferences, onNotice, availableRefs, sources, focusRevisionId, onRefresh, requestedLessonId, requestedMode, hideLessonPicker = false, onDirtyChange, onMakeShorts }: Props) {
   const [lessonId, setLessonId] = useState<Lesson['id'] | undefined>(lessons[0]?.id)
   const [revisionId, setRevisionId] = useState<LessonRevision['id'] | undefined>(lessons[0]?.revisions[lessons[0].revisions.length - 1]?.id)
   const [draft, setDraft] = useState<LessonSpec>(lessons[0]?.revisions[lessons[0].revisions.length - 1]?.spec ?? blankSpec)
@@ -72,6 +87,14 @@ export function LessonStudio({ active, courseId, lessons, demo, onLessonsChange,
 
   const lesson = resolveLesson(lessons, lessonId, creatingNew)
   const revision = lesson?.revisions.find((entry) => entry.id === revisionId) ?? lesson?.revisions[lesson.revisions.length - 1]
+  const workflow = useMemo(
+    () => deriveLessonWorkflow({ lesson, revision, jobs, status, currentScope, sources }),
+    [lesson, revision, jobs, status, currentScope, sources],
+  )
+  const switchMode = (nextMode: 'storyboard' | 'preview') => {
+    setMode(nextMode)
+    onModeChange?.(nextMode)
+  }
   const validationScope = teachingPlanValidationKey(courseId, revision?.id, rendererSpec(draft), teachingPlan)
   const currentValidationScope = useRef(validationScope)
   currentValidationScope.current = validationScope
@@ -327,21 +350,37 @@ export function LessonStudio({ active, courseId, lessons, demo, onLessonsChange,
       <header className="workspace-header">
         <div><span className="quiet-label">Lesson studio</span><h1>{lesson?.title ?? 'Build a visual lesson'}</h1></div>
         <div className="button-row">
-          {lesson && lesson.revisions.length > 1 && <label className="revision-select"><span>Revision</span><select value={String(revision?.id ?? '')} onChange={(event) => setRevisionId(lesson.revisions.find((entry) => String(entry.id) === event.target.value)?.id)}>{lesson.revisions.map((entry) => <option value={String(entry.id)} key={entry.id}>Revision {entry.number}</option>)}</select></label>}
-          <button className={mode === 'preview' ? 'segmented active' : 'segmented'} type="button" onClick={() => setMode('preview')} disabled={!revision}>Watch</button>
-          <button className={mode === 'storyboard' ? 'segmented active' : 'segmented'} type="button" onClick={() => setMode('storyboard')}>Storyboard</button>
-          {revision && onMakeShorts && <button className="button compact primary" type="button" onClick={() => onMakeShorts(revision)}>Make Shorts</button>}
+          {!hideLessonPicker && lesson && lesson.revisions.length > 1 && <label className="revision-select"><span>Revision</span><select value={String(revision?.id ?? '')} onChange={(event) => setRevisionId(lesson.revisions.find((entry) => String(entry.id) === event.target.value)?.id)}>{lesson.revisions.map((entry) => <option value={String(entry.id)} key={entry.id}>Revision {entry.number}</option>)}</select></label>}
+          <button className={mode === 'preview' ? 'segmented active' : 'segmented'} type="button" onClick={() => switchMode('preview')} disabled={!revision}>Watch</button>
+          <button className={mode === 'storyboard' ? 'segmented active' : 'segmented'} type="button" onClick={() => switchMode('storyboard')}>Storyboard</button>
+          {revision && onMakeShorts && !demo && <button className="button compact primary" type="button" onClick={() => onMakeShorts(revision)}>Make Shorts</button>}
           {lesson && <button className="button compact danger-ghost" type="button" onClick={() => setConfirmDelete(true)}>Remove lesson</button>}
         </div>
       </header>
 
+      {lesson && (
+        <LessonWorkflowBar
+          workflow={workflow}
+          demo={demo}
+          busy={busy}
+          onRetryJob={onRetryJob}
+          onCancelJob={onCancelJob}
+          onResumeQuota={onResumeQuota}
+          onRefreshStatus={onRefreshStatus}
+          onRequeueRender={render}
+          onEditStoryboard={() => switchMode('storyboard')}
+          onOpenGenerate={onOpenGenerate}
+          onOpenActivity={onOpenActivity}
+        />
+      )}
+
       {!hideLessonPicker && <div className="lesson-picker" role="navigation" aria-label="Lessons">
         {lessons.map((entry) => (
-          <button type="button" className={!creatingNew && entry.id === lesson?.id ? 'lesson-pick active' : 'lesson-pick'} onClick={() => { setCreatingNew(false); setLessonId(entry.id); setMode('preview') }} key={entry.id}>
+          <button type="button" className={!creatingNew && entry.id === lesson?.id ? 'lesson-pick active' : 'lesson-pick'} onClick={() => { setCreatingNew(false); setLessonId(entry.id); switchMode('preview') }} key={entry.id}>
             <IconBook size={18} aria-hidden="true" /><span>{entry.title}</span><small>{entry.revisions.length} revision{entry.revisions.length === 1 ? '' : 's'}</small>
           </button>
         ))}
-        <button type="button" className={creatingNew ? 'lesson-pick new active' : 'lesson-pick new'} onClick={() => { setCreatingNew(true); setLessonId(undefined); setDraft(blankSpec); setTeachingPlan(null); setTeachingReport(null); setMode('storyboard') }}><IconPlus size={18} aria-hidden="true" /> New lesson</button>
+        <button type="button" className={creatingNew ? 'lesson-pick new active' : 'lesson-pick new'} onClick={() => { setCreatingNew(true); setLessonId(undefined); setDraft(blankSpec); setTeachingPlan(null); setTeachingReport(null); switchMode('storyboard') }}><IconPlus size={18} aria-hidden="true" /> New lesson</button>
       </div>}
 
       <div className="lesson-mode-panel" hidden={mode !== 'storyboard'}>
@@ -362,6 +401,7 @@ export function LessonStudio({ active, courseId, lessons, demo, onLessonsChange,
           </aside>
 
           <div className="chapter-list">
+            {lesson && revision && <CitationReviewSection audit={workflow.citationAudit} scopeSummary={workflow.scopeSummary} onCitation={onCitation} compact />}
             {lesson && revision ? <TeachingPlan revision={revision} spec={draft} plan={teachingPlan} report={teachingReport} validating={validatingPlan} demo={demo} onCreate={() => setTeachingPlan(emptyTeachingPlan())} onChange={setTeachingPlan} onValidate={() => void validatePlan()} /> : <p className="inline-note planning-after-storyboard">Generate the first storyboard before creating a teaching plan. Planning binds goals and evidence to stable scene IDs in a saved revision.</p>}
             {draft.chapters.map((chapter, chapterIndex) => (
               <article className="chapter" key={chapter.id}>
@@ -388,19 +428,134 @@ export function LessonStudio({ active, courseId, lessons, demo, onLessonsChange,
           </div>
         </div>
       </div>
-      {revision && <div className="lesson-mode-panel" hidden={mode !== 'preview'}><LessonPreview active={active && mode === 'preview'} revision={revision} sources={sources} onSceneReferences={onSceneReferences} sourceImages={sourceImages} demo={demo} onRender={render} onFollowup={createFollowup} busy={busy} onContext={onVideoContext} /></div>}
+      {revision ? (
+        <div className="lesson-mode-panel" hidden={mode !== 'preview'}>
+          <LessonPreview
+            active={active && mode === 'preview'}
+            revision={revision}
+            sources={sources}
+            workflow={workflow}
+            onSceneReferences={onSceneReferences}
+            onCitation={onCitation}
+            onRetryJob={onRetryJob}
+            sourceImages={sourceImages}
+            demo={demo}
+            onRender={render}
+            onFollowup={createFollowup}
+            busy={busy}
+            onContext={onVideoContext}
+          />
+        </div>
+      ) : lesson ? (
+        <div className="lesson-mode-panel" hidden={mode !== 'preview'}>
+          <section className="lesson-draft-placeholder" aria-label="Lesson draft status">
+            <h2>{workflow.activeJob ? 'Waiting for storyboard draft' : workflow.issueJob ? 'No storyboard draft saved yet' : 'No revision generated yet'}</h2>
+            <p>
+              {workflow.activeJob
+                ? 'When draft generation finishes, this lesson opens here so you can verify its citations against the selected pages before rendering.'
+                : workflow.issueJob
+                  ? 'Use the recovery action above to retry generation, update configuration, or adjust your selection.'
+                  : 'Open Storyboard to author a revision manually, or generate a new draft from the selected pages.'}
+            </p>
+          </section>
+        </div>
+      ) : null}
       {confirmDelete && lesson && <ConfirmDialog title={`Remove ${lesson.title}?`} message={`${dirty ? 'Your unsaved lesson changes will be discarded. ' : ''}This removes every revision and rendered artifact for the lesson. This cannot be undone.`} confirmLabel="Remove lesson" busy={busy} onCancel={() => setConfirmDelete(false)} onConfirm={() => void deleteLesson()} />}
     </section>
   )
 }
 
-function LessonPreview({ active, revision, sources, onSceneReferences, sourceImages, demo, onRender, onFollowup, busy, onContext }: { active: boolean; revision: LessonRevision; sources: Source[]; onSceneReferences: (context: SceneReferences | undefined) => void; sourceImages: Record<string, SourceThumbnail>; demo: boolean; onRender: () => void; onFollowup: (context: VideoContext) => void; busy: boolean; onContext: (context: VideoContext) => void }) {
+function CitationReviewSection({
+  audit,
+  scopeSummary,
+  onCitation,
+  compact = false,
+}: {
+  audit: CitationAudit
+  scopeSummary: LessonWorkflowState['scopeSummary']
+  onCitation?: (target: CitationTarget) => void
+  compact?: boolean
+}) {
+  const statusCopy = audit.scoped
+    ? audit.total === 0
+      ? 'No supporting citations are attached to this revision.'
+      : audit.allInScope
+        ? `Verified scope: all ${audit.total} ${audit.total === 1 ? 'citation comes' : 'citations come'} from ${scopeSummary.pagesSummary} of ${scopeSummary.sourceTitle}.`
+        : `${audit.outOfScopeCount} of ${audit.total} citations fall outside ${scopeSummary.pagesSummary} of ${scopeSummary.sourceTitle}.`
+    : `${audit.total} supporting ${audit.total === 1 ? 'citation' : 'citations'} attached to this revision.`
+
+  const body = (
+    <>
+      <div className={audit.scoped && (!audit.allInScope || audit.total === 0) ? 'citation-audit-banner warning' : 'citation-audit-banner ok'} role="status">
+        {audit.scoped && (!audit.allInScope || audit.total === 0)
+          ? <IconAlertTriangle size={17} aria-hidden="true" />
+          : <IconCheck size={17} aria-hidden="true" />}
+        <span>{statusCopy}</span>
+      </div>
+      {audit.items.length > 0 && (
+        <ul className="citation-review-list">
+          {audit.items.map((item, index) => (
+            <li key={`${item.citation.source_id}-${item.citation.page_id}-${item.citation.region_id ?? index}`} className={item.inScope ? 'citation-review-item' : 'citation-review-item out-of-scope'}>
+              <div className="citation-review-meta">
+                <strong>{item.sourceTitle} · Page {item.pageNumber}</strong>
+                {audit.scoped && (
+                  <span className={item.inScope ? 'citation-scope-pill ok' : 'citation-scope-pill warning'}>
+                    {item.inScope ? 'In selected pages' : 'Outside selection'}
+                  </span>
+                )}
+              </div>
+              <p className="citation-review-quote"><MathText text={item.citation.quote} /></p>
+              {onCitation && (
+                <button
+                  type="button"
+                  className="button compact"
+                  onClick={() => onCitation({ sourceId: item.citation.source_id, pageId: item.citation.page_id, regionId: item.citation.region_id })}
+                >
+                  Inspect page {item.pageNumber}
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  )
+
+  if (compact) {
+    return (
+      <details className="lesson-citations-review compact">
+        <summary>Draft citations and scope check ({audit.total})</summary>
+        {body}
+      </details>
+    )
+  }
+
+  return (
+    <section className="lesson-citations-review" aria-label="Draft citations and scope review">
+      <header>
+        <div>
+          <span className="quiet-label">Citation review</span>
+          <h3>Supporting citations ({audit.total})</h3>
+        </div>
+        {audit.citedPageNumbers.length > 0 && (
+          <span className="status-tag">Cited pages: {audit.citedPageNumbers.join(', ')}</span>
+        )}
+      </header>
+      {body}
+    </section>
+  )
+}
+
+function LessonPreview({ active, revision, sources, workflow, onSceneReferences, onCitation, onRetryJob, sourceImages, demo, onRender, onFollowup, busy, onContext }: { active: boolean; revision: LessonRevision; sources: Source[]; workflow: LessonWorkflowState; onSceneReferences: (context: SceneReferences | undefined) => void; onCitation?: (target: CitationTarget) => void; onRetryJob?: (job: Job) => Promise<void> | void; sourceImages: Record<string, SourceThumbnail>; demo: boolean; onRender: () => void; onFollowup: (context: VideoContext) => void; busy: boolean; onContext: (context: VideoContext) => void }) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const scenes = useMemo(() => revision.spec.chapters.flatMap((chapter) => chapter.scenes.map((scene) => {
     const rendered = revision.manifest?.scenes?.find((entry) => entry.scene_id === scene.id)
+    const mergedObjects = rendered?.objects?.length
+      ? scene.objects.map((obj) => ({ ...obj, ...(rendered.objects?.find((entry) => entry.id === obj.id) ?? {}) }))
+      : scene.objects
     return {
       ...scene,
-      objects: rendered?.objects ?? scene.objects,
+      objects: mergedObjects,
       start_seconds: rendered?.start_seconds ?? scene.start_seconds,
       end_seconds: rendered?.end_seconds ?? scene.end_seconds,
       chapterId: chapter.id,
@@ -419,7 +574,7 @@ function LessonPreview({ active, revision, sources, onSceneReferences, sourceIma
   const seenPractice = useRef(new Set<string>())
   const practicePoints = revision.manifest?.practice ?? []
   const cues = revision.manifest?.cues ?? []
-  const activeCue = cues.find((cue) => time >= cue.start_seconds && time < cue.end_seconds)
+  const activeCue = activeCaptionCue(cues, time)
   const scene = (revision.video_url ? sceneAtTime(scenes, time, duration) : undefined) ?? scenes.find((entry) => entry.id === sceneId) ?? scenes[0]
   useEffect(() => {
     onSceneReferences(active && scene ? { revisionId: revision.id, sceneId: scene.id, title: scene.title, citations: sceneCitations(revision, scene, sources) } : undefined)
@@ -494,6 +649,8 @@ function LessonPreview({ active, revision, sources, onSceneReferences, sourceIma
     return { revision_id: revision.id, scene_id: actualScene.id, time_seconds: actualTime, object_ids: actualScene.id === scene?.id ? objectIds : [], label: `${actualScene.title} at ${formatTime(actualTime)}` }
   }
 
+  const hasRenderIssue = !demo && workflow.issueJob?.kind === 'render' && !workflow.isRenderActive
+
   return (
     <div className="preview-layout">
       <div className="video-stage">
@@ -507,15 +664,40 @@ function LessonPreview({ active, revision, sources, onSceneReferences, sourceIma
             <ScenePreview scene={scene} sourceImages={sourceImages} />
           )}
         </div>
-        <div className="cinema-chapters"><h3>Chapters</h3><div className="chapter-track">{chapters.map((chapter, index) => <button type="button" aria-label={`Play chapter ${index + 1}: ${chapter.title}`} className={chapter.id === scene?.chapterId ? 'chapter-cue active' : 'chapter-cue'} onClick={() => { if (chapter.firstScene) { setSceneId(chapter.firstScene.id); seek(sceneSeekTime(chapter.firstScene, duration)); setObjectIds([]) } }} key={chapter.id}><SceneThumbnail scene={chapter.firstScene ?? chapter.scenes[0]} sourceImages={sourceImages} /><span><strong>{index + 1}. {chapter.title}</strong><small>{revision.video_url ? formatTime(chapter.firstScene?.start_seconds ?? chapter.start_seconds ?? 0) : 'Storyboard'}</small></span></button>)}</div></div>
         {cues.length > 0 && <><label className="caption-toggle"><input type="checkbox" checked={showCaptions} onChange={(event) => setShowCaptions(event.target.checked)} /> Captions</label>{showCaptions && <div className="lesson-captions" role="region" aria-label="Captions" aria-live="off"><MathText text={activeCue?.text ?? practice?.question ?? '\u00a0'} /></div>}</>}
         <div className="duration-note"><IconClock size={16} aria-hidden="true" /><span>{revision.video_url ? `Lesson ${formatTime(duration)}` : 'Storyboard preview. Video has not been rendered.'}</span></div>
+        <div className="cinema-chapters"><h3>Chapters</h3><div className="chapter-track">{chapters.map((chapter, index) => <button type="button" aria-label={`Play chapter ${index + 1}: ${chapter.title}`} className={chapter.id === scene?.chapterId ? 'chapter-cue active' : 'chapter-cue'} onClick={() => { if (chapter.firstScene) { setSceneId(chapter.firstScene.id); seek(sceneSeekTime(chapter.firstScene, duration)); setObjectIds([]) } }} key={chapter.id}><SceneThumbnail scene={chapter.firstScene ?? chapter.scenes[0]} sourceImages={sourceImages} /><span><strong>{index + 1}. {chapter.title}</strong><small>{revision.video_url ? formatTime(chapter.firstScene?.start_seconds ?? chapter.start_seconds ?? 0) : 'Storyboard'}</small></span></button>)}</div></div>
         {practicePoints.length > 0 && <details className="practice-jumps"><summary>Practice checkpoints <span>{practicePoints.length}</span></summary><div className="practice-controls"><label><input type="checkbox" checked={pauseAtPractice} onChange={(event) => setPauseAtPractice(event.target.checked)} /> Pause at practice questions</label><div className="button-row">{practicePoints.map((point, index) => <button type="button" className="button compact" key={point.id} onClick={() => openPractice(point)} title={point.question}>Practice {index + 1} · {formatTime(point.time_seconds)}</button>)}</div></div></details>}
         {practice && <section className="practice-card" aria-label="Practice question"><span className="quiet-label">Pause and think</span><h3><MathText text={practice.question} /></h3>{answerVisible && <p><MathText text={practice.answer} /></p>}<div className="button-row"><button className="button" type="button" onClick={() => setAnswerVisible((value) => !value)}>{answerVisible ? 'Hide explanation' : 'Reveal explanation'}</button><button className="button primary" type="button" onClick={() => { setPractice(undefined); playVideo() }}>Continue lesson <IconPlayerPlay size={16} aria-hidden="true" /></button></div><small>Revealing an explanation does not mark this concept as learned.</small></section>}
         {revision.manifest?.warnings?.map((warning) => <p className="inline-note" key={warning}>{warning}</p>)}
         {!revision.video_url && (
-          <div className="render-callout"><div><strong>{demo ? 'Curated scene preview' : 'Storyboard is ready to render'}</strong><p>{demo ? 'This browser demo uses interactive scene art and no generated media.' : 'Rendering creates the video, captions, transcript, and timestamp manifest.'}</p></div><button className="button primary" type="button" onClick={onRender} disabled={busy}><IconMovie size={18} aria-hidden="true" /> {busy ? 'Queuing' : demo ? 'Demo render info' : 'Render video'}</button></div>
+          <div className={hasRenderIssue ? 'render-callout render-callout-error' : 'render-callout'}>
+            <div>
+              <strong>{demo ? 'Curated scene preview' : workflow.isRenderActive ? 'Video render in progress' : hasRenderIssue ? (workflow.issueTitle ?? 'Video render failed') : 'Storyboard is ready to render'}</strong>
+              <p>
+                {demo
+                  ? 'This browser demo uses interactive scene art and no generated media.'
+                  : workflow.isRenderActive
+                    ? workflow.activeJobStage
+                    : hasRenderIssue
+                      ? workflow.issueMessage
+                      : workflow.missingRendererDeps.length > 0
+                        ? `Local renderer is missing: ${workflow.missingRendererDeps.join(', ')}. Install them before rendering.`
+                        : 'Review the citations below, then render to create the MP4 video, captions, transcript, and timestamp manifest.'}
+              </p>
+            </div>
+            {hasRenderIssue && workflow.canRetry && workflow.issueJob && onRetryJob ? (
+              <button className="button primary" type="button" onClick={() => void onRetryJob(workflow.issueJob!)} disabled={busy}>
+                <IconMovie size={18} aria-hidden="true" /> Retry render
+              </button>
+            ) : (
+              <button className="button primary" type="button" onClick={onRender} disabled={busy || workflow.isRenderActive}>
+                <IconMovie size={18} aria-hidden="true" /> {busy ? 'Queuing…' : workflow.isRenderActive ? 'Rendering…' : demo ? 'Demo render info' : hasRenderIssue ? 'Render video again' : 'Render video'}
+              </button>
+            )}
+          </div>
         )}
+        <CitationReviewSection audit={workflow.citationAudit} scopeSummary={workflow.scopeSummary} onCitation={onCitation} />
       </div>
 
       <aside className="transcript-panel">

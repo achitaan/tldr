@@ -22,12 +22,12 @@ type Props = {
   onNotice: (message: string) => void
 }
 
-const kinds: { kind: StudyKind; label: string; icon: typeof IconBrain }[] = [
-  { kind: 'flashcard', label: 'Flashcards', icon: IconRotate },
-  { kind: 'quiz', label: 'Quizzes', icon: IconHelpCircle },
-  { kind: 'checklist', label: 'Checklists', icon: IconListCheck },
-  { kind: 'bookmark', label: 'Bookmarks', icon: IconBookmark },
-  { kind: 'confusion', label: 'Confusions', icon: IconBrain },
+const kinds: { kind: StudyKind; label: string; singular: string; icon: typeof IconBrain }[] = [
+  { kind: 'flashcard', label: 'Flashcards', singular: 'Flashcard', icon: IconRotate },
+  { kind: 'quiz', label: 'Quizzes', singular: 'Quiz', icon: IconHelpCircle },
+  { kind: 'checklist', label: 'Checklists', singular: 'Checklist', icon: IconListCheck },
+  { kind: 'bookmark', label: 'Bookmarks', singular: 'Bookmark', icon: IconBookmark },
+  { kind: 'confusion', label: 'Confusions', singular: 'Confusion', icon: IconBrain },
 ]
 
 export function StudyTools({ courseId, items, demo, onItemsChange, onNotice }: Props) {
@@ -92,7 +92,7 @@ export function StudyTools({ courseId, items, demo, onItemsChange, onNotice }: P
 
   return (
     <section className="study-tools" aria-label="Study tools">
-      <header className="workspace-header"><div><span className="quiet-label">Active recall</span><h1>Study tools</h1></div><button className="button primary" type="button" onClick={() => setCreating(true)}><IconPlus size={18} aria-hidden="true" /> New {kinds.find((entry) => entry.kind === kind)?.label.slice(0, -1)}</button></header>
+      <header className="workspace-header"><div><span className="quiet-label">Active recall</span><h1>Study tools</h1></div><button className="button primary" type="button" onClick={() => setCreating(true)}><IconPlus size={18} aria-hidden="true" /> New {kinds.find((entry) => entry.kind === kind)?.singular}</button></header>
       <nav className="study-tabs" aria-label="Study item types">
         {kinds.map((entry) => {
           const Icon = entry.icon

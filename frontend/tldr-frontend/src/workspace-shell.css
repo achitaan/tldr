@@ -96,6 +96,7 @@
 .source-page-range label { flex:1 1 85px; min-width:0; }
 .source-page-range input { width:100%; min-width:0; box-sizing:border-box; padding:.55rem; color:var(--ink); background:var(--surface); border:1px solid var(--line-strong); border-radius:var(--radius-control); }
 .lesson-unified-toolbar { flex-wrap:wrap; }
+.app-shell .lesson-unified-toolbar { position:static; }
 .lesson-generation-panel { margin:1rem; padding:1rem; display:grid; gap:.85rem; border:1px solid var(--line); background:var(--surface); border-radius:var(--radius-control); }
 .lesson-generation-panel>header { display:flex; justify-content:space-between; align-items:flex-start; gap:1rem; }
 .lesson-generation-panel h2 { margin:0; font-family:var(--font-reading); font-weight:400; }
@@ -115,3 +116,81 @@
 .app-shell .unified-toolbar .source-scope-picker>label { display:grid; gap:.3rem; color:var(--muted); font-size:.75rem; }
 .app-shell .unified-toolbar .source-scope-picker select { min-width:0; width:100%; box-sizing:border-box; }
 .app-shell .notes-view .source-mode-switch { margin-left:auto; }
+.scope-unapplied-hint { font-size:.74rem; color:var(--accent); font-weight:600; align-self:center; }
+
+/* Chapter-to-video workflow bar, recovery controls, and citation review. */
+.lesson-workflow-bar { margin:0 1.25rem 1rem; padding:.9rem 1rem; display:grid; gap:.75rem; border:1px solid var(--line); border-radius:var(--radius-panel); background:var(--surface); }
+.workflow-selection-row { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:.5rem 1rem; }
+.workflow-selection-copy { display:grid; gap:.25rem; min-width:0; }
+.workflow-selection-details { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem .55rem; font-size:.82rem; color:var(--ink); min-width:0; }
+.workflow-selection-details strong { overflow-wrap:anywhere; }
+.workflow-scope-label { color:var(--muted); overflow-wrap:anywhere; }
+.workflow-scope-badge,
+.workflow-separate-tag { display:inline-flex; align-items:center; padding:.18rem .5rem; border:1px solid var(--line); border-radius:999px; background:var(--paper); color:var(--muted); font-size:.7rem; font-weight:700; white-space:nowrap; }
+.workflow-separate-tag { border-color:var(--accent); background:var(--accent-soft); color:var(--accent-dark); }
+.workflow-steps { list-style:none; margin:0; padding:0; display:flex; flex-wrap:wrap; gap:.45rem; }
+.workflow-step { display:inline-flex; align-items:center; gap:.4rem; padding:.32rem .6rem; border:1px solid var(--line); border-radius:999px; background:var(--paper); color:var(--muted); font-size:.74rem; font-weight:650; }
+.workflow-step-marker { display:inline-grid; width:20px; height:20px; place-items:center; border-radius:50%; background:var(--surface); border:1px solid var(--line-strong); font-size:.68rem; font-weight:750; flex-shrink:0; }
+.workflow-step.complete { border-color:var(--accent); background:var(--accent-soft); color:var(--accent-dark); }
+.workflow-step.complete .workflow-step-marker { background:var(--accent); border-color:var(--accent); color:var(--on-accent); }
+.workflow-step.current,
+.workflow-step.active { border-color:var(--accent); background:var(--surface); color:var(--ink); box-shadow:0 0 0 1px var(--accent); }
+.workflow-step.current .workflow-step-marker,
+.workflow-step.active .workflow-step-marker { background:var(--accent-soft); border-color:var(--accent); color:var(--accent-dark); }
+.workflow-step.error { border-color:var(--danger); background:var(--danger-soft); color:var(--danger); }
+.workflow-step.error .workflow-step-marker { background:var(--danger); border-color:var(--danger); color:#fff; }
+.workflow-summary { margin:0; font-size:.82rem; color:var(--muted); }
+.workflow-progress-card { display:grid; gap:.55rem; padding:.8rem .9rem; border:1px solid var(--line-strong); border-radius:var(--radius-control); background:var(--paper); }
+.workflow-progress-header { display:flex; align-items:flex-start; justify-content:space-between; gap:.75rem; }
+.workflow-progress-header strong { display:block; font-size:.84rem; color:var(--ink); }
+.workflow-progress-header p { margin:.2rem 0 0; font-size:.76rem; color:var(--muted); }
+.workflow-progress-percent { font-size:.78rem; font-weight:750; color:var(--accent); white-space:nowrap; }
+.workflow-progress-bar { width:100%; height:8px; accent-color:var(--accent); }
+.workflow-worker-note { margin:0; font-size:.75rem; color:var(--danger); }
+.workflow-recovery-card { display:grid; grid-template-columns:auto minmax(0,1fr); gap:.7rem; padding:.85rem .95rem; border:1px solid var(--danger); border-radius:var(--radius-control); background:var(--danger-soft); color:var(--ink); }
+.workflow-recovery-icon { color:var(--danger); padding-top:.1rem; }
+.workflow-recovery-body { display:grid; gap:.45rem; min-width:0; }
+.workflow-recovery-body strong { font-size:.85rem; color:var(--danger); }
+.workflow-recovery-body p { margin:0; font-size:.8rem; color:var(--ink); overflow-wrap:anywhere; }
+.workflow-recovery-deps { font-size:.76rem; color:var(--muted); }
+.workflow-recovery-body .button-row,
+.workflow-progress-card .button-row { display:flex; flex-wrap:wrap; gap:.45rem; }
+.lesson-draft-placeholder { margin:0 1.25rem 1.25rem; padding:1.25rem; border:1px dashed var(--line-strong); border-radius:var(--radius-panel); background:var(--surface); }
+.lesson-draft-placeholder h2 { margin:0 0 .35rem; font-size:1rem; }
+.lesson-draft-placeholder p { margin:0; font-size:.84rem; color:var(--muted); }
+.lesson-citations-review { margin-top:1rem; padding:.9rem 1rem; display:grid; gap:.7rem; border:1px solid var(--line); border-radius:var(--radius-panel); background:var(--surface); }
+.lesson-citations-review.compact { margin-top:0; margin-bottom:.75rem; }
+.lesson-citations-review.compact summary { cursor:pointer; font-weight:700; font-size:.82rem; }
+.lesson-citations-review>header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.5rem; }
+.lesson-citations-review h3 { margin:.15rem 0 0; font-size:.92rem; }
+.citation-audit-banner { display:flex; align-items:flex-start; gap:.45rem; padding:.6rem .75rem; border-radius:var(--radius-control); font-size:.78rem; font-weight:600; }
+.citation-audit-banner.ok { border:1px solid var(--accent); background:var(--accent-soft); color:var(--accent-dark); }
+.citation-audit-banner.warning { border:1px solid var(--danger); background:var(--danger-soft); color:var(--danger); }
+.citation-review-list { list-style:none; margin:0; padding:0; display:grid; gap:.55rem; }
+.citation-review-item { padding:.65rem .75rem; display:grid; gap:.4rem; border:1px solid var(--line); border-radius:var(--radius-control); background:var(--paper); }
+.citation-review-item.out-of-scope { border-color:var(--danger); background:var(--danger-soft); }
+.citation-review-meta { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.4rem; font-size:.78rem; }
+.citation-scope-pill { padding:.12rem .45rem; border-radius:999px; font-size:.68rem; font-weight:700; }
+.citation-scope-pill.ok { background:var(--accent-soft); color:var(--accent-dark); }
+.citation-scope-pill.warning { background:var(--danger); color:#fff; }
+.citation-review-quote { margin:0; font-size:.8rem; color:var(--muted); }
+.citation-review-item .button.compact { justify-self:start; }
+.app-shell.theme-dark .workflow-recovery-card,
+.app-shell.theme-dark .citation-audit-banner.warning,
+.app-shell.theme-dark .citation-review-item.out-of-scope { background:rgba(166,63,63,.16); }
+.app-shell.theme-dark .workflow-separate-tag,
+.app-shell.theme-dark .workflow-step.complete,
+.app-shell.theme-dark .citation-audit-banner.ok,
+.app-shell.theme-dark .citation-scope-pill.ok { color:var(--ink); }
+.render-callout.render-callout-error { border-color:var(--danger); background:var(--danger-soft); }
+.render-callout.render-callout-error strong { color:var(--danger); }
+.app-shell.theme-dark .render-callout.render-callout-error { background:rgba(166,63,63,.16); }
+@media(max-width:640px) {
+  .lesson-workflow-bar { margin:0 .75rem .75rem; padding:.75rem; }
+  .lesson-draft-placeholder { margin:0 .75rem .75rem; }
+  .lesson-unified-toolbar > label { flex:1 1 100%; width:100%; }
+  .lesson-unified-toolbar > label select { width:100%; box-sizing:border-box; }
+  .lesson-unified-toolbar .study-actions { display:flex; flex-wrap:wrap; width:100%; gap:.45rem; }
+  .lesson-unified-toolbar .study-actions button { flex:1 1 auto; }
+}
+

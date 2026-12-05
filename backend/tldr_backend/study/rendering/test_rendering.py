@@ -203,6 +203,43 @@ class BoundaryTest(unittest.TestCase):
                 (folder/"complete.json").write_text(json.dumps(valid))
                 self.assertTrue(cache_valid(folder,"scene.mp4"))
 
+    def test_missing_renderer_dependencies_raise_sanitized_render_error(self):
+        from . import RenderError
+        with tempfile.TemporaryDirectory() as folder:
+            with patch("study.rendering.renderer.dependency_status", return_value={"ready": False, "manim": False, "speech": False, "speech_engine": None, "ffmpeg": True}):
+                with self.assertRaises(RenderError) as ctx:
+                    render_lesson(self.lesson, Path(folder) / "out", Path(folder) / "cache")
+            self.assertIn("Manim", str(ctx.exception))
+            self.assertIn("local speech", str(ctx.exception))
+            self.assertNotIn(folder, str(ctx.exception))
+
+    def test_dependency_status_reports_detected_speech_engine(self):
+        from .renderer import dependency_status
+        with patch("study.rendering.renderer.speech_engine", return_value="espeak-ng"):
+            status = dependency_status()
+        self.assertTrue(status["speech"])
+        self.assertEqual(status["speech_engine"], "espeak-ng")
+        self.assertEqual(status["configuration"]["voice"], "espeak-ng en-us")
+
+    def test_posix_espeak_synthesis_generates_measured_sentence_marks(self):
+        from .renderer import _speak_espeak, speech_engine
+        engine = speech_engine()
+        if engine not in ("espeak-ng", "espeak"):
+            self.skipTest("POSIX espeak speech engine is unavailable")
+        text = "First check setup margin. Then verify hold margin."
+        with tempfile.TemporaryDirectory() as folder:
+            audio_dir = Path(folder) / "audio"
+            duration = _speak_espeak(text, audio_dir, lambda: False, engine)
+            self.assertGreaterEqual(duration, 1.0)
+            self.assertTrue(cache_valid(audio_dir, "narration.wav", audio=True))
+            marks_data = json.loads((audio_dir / "speechmarks.json").read_text(encoding="utf-8"))
+            cues, aligned = speech_cues(text, marks_data["marks"], duration)
+            self.assertTrue(aligned)
+            self.assertEqual([cue["text"] for cue in cues], ["First check setup margin.", "Then verify hold margin."])
+            self.assertEqual(cues[0]["start_seconds"], 0.0)
+            self.assertGreater(cues[1]["start_seconds"], 0.0)
+            self.assertLess(cues[1]["start_seconds"], duration)
+
 
 if __name__ == "__main__":
     unittest.main()

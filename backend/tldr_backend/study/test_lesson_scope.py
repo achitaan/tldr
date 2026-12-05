@@ -240,3 +240,44 @@ class LessonScopeTests(TestCase):
             evidence = [{'id': f'p{self.pages[0].id}', 'page_id': self.pages[0].id, 'source_id': self.source.id, 'source_title': self.source.title, 'page_number': 1, 'text': self.pages[0].text}]
             with patch('study.jobs.retrieve', return_value=evidence) as retrieve, patch('study.jobs.generate_json', return_value=self.generated()): lesson_job(job)
             retrieve.assert_called_once()
+
+    def test_render_job_tracks_revision_id_surfaces_render_error_and_retries_without_provider(self):
+        from .rendering import RenderError
+        job = self.job()
+        revision = Revision.objects.create(lesson=job.lesson, number=1, spec=self.spec(), citations=self.generated()['citations'])
+        queued = self.client.post(f'/api/lessons/{job.lesson_id}/render/', {'revision_id': revision.id}, format='json')
+        self.assertEqual(queued.status_code, 202, queued.data)
+        self.assertEqual(queued.data['job']['result'], {'revision_id': revision.id})
+        render_job_row = Job.objects.get(pk=queued.data['job']['id'])
+        render_job_row.status = 'running'
+        render_job_row.save(update_fields=['status'])
+        with patch('study.rendering.render_lesson', side_effect=RenderError('Local rendering is unavailable: missing FFmpeg. Install the renderer dependencies and retry.')):
+            run_job(render_job_row)
+        render_job_row.refresh_from_db()
+        self.assertEqual(render_job_row.status, 'failed')
+        self.assertIn('missing FFmpeg', render_job_row.error)
+        self.assertEqual(render_job_row.result.get('revision_id'), revision.id)
+        with patch('study.views.configuration', return_value={'generation_enabled': False}):
+            retried = self.client.post(f'/api/jobs/{render_job_row.id}/retry/', format='json')
+            self.assertEqual(retried.status_code, 200, retried.data)
+            self.assertEqual(retried.data['status'], 'queued')
+            for kind in ('lesson', 'live_generate', 'short_propose'):
+                blocked = Job.objects.create(course=self.course, lesson=job.lesson, kind=kind, status='failed', error='Provider failed')
+                denied = self.client.post(f'/api/jobs/{blocked.id}/retry/', format='json')
+                self.assertEqual(denied.status_code, 409, kind)
+
+
+
+class WorkerLaneTests(TestCase):
+    def test_heavy_media_jobs_use_the_render_lane(self):
+        from .jobs import RENDER_KINDS, claim
+        course = Course.objects.create(name='Lanes')
+        for kind in ('short_export', 'chat'):
+            Job.objects.create(course=course, kind=kind, status='queued', payload={})
+        self.assertIn('short_export', RENDER_KINDS)
+        claimed_render = claim('render')
+        self.assertEqual(claimed_render.kind, 'short_export')
+        self.assertIsNone(claim('render'))
+        claimed_generation = claim('generation')
+        self.assertEqual(claimed_generation.kind, 'chat')
+        self.assertIsNone(claim('generation'))

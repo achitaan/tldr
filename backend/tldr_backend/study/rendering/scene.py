@@ -14,9 +14,12 @@ from manim import (Scene, Text, VGroup, Group, ImageMobject, SVGMobject, Circle,
 from .schema import calculate
 
 
+DEFAULT_FONT = "Arial" if sys.platform == "win32" else "Liberation Sans"
+
+
 def label(value, size=24, width=50, color=WHITE):
     value = "\n".join(textwrap.fill(line, width=width) for line in str(value).splitlines())
-    return Text(value, font="Arial", font_size=size, color=color, disable_ligatures=True)
+    return Text(value, font=DEFAULT_FONT, font_size=size, color=color, disable_ligatures=True)
 
 
 def primitive(obj, trusted_assets=None, trusted_math=None):

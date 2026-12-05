@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { documentScope, lessonMatchesScope, resolveStudyScope } from './studyScope'
+import { documentScope, lessonMatchesScope, resolveStudyScope, scopeForModeChange } from './studyScope'
 import type { Lesson, Source } from '../types'
 import type { ContentRevision } from '../study/types'
 
@@ -30,5 +30,13 @@ describe('study material scope', () => {
     expect(lessonMatchesScope(live,scope,notes)).toBe(true)
     expect(lessonMatchesScope(live,scope,[{...notes[0],source:11}])).toBe(false)
     expect(lessonMatchesScope(live,scope,[{...notes[0],document:{version:1,title:'Same revision',blocks:[{id:'other',page_id:22} as never]}}])).toBe(false)
+  })
+
+  it('keeps the whole document selected when switching to a page range', () => {
+    expect(scopeForModeChange(documentScope, 'chapter', source)).toEqual({ mode: 'chapter', start: 1, end: 3, label: '' })
+    expect(scopeForModeChange(documentScope, 'pages', source)).toMatchObject({ mode: 'pages', start: 1, end: 3 })
+    const narrowed = { mode: 'chapter', start: 2, end: 3, label: 'Timing' } as const
+    expect(scopeForModeChange(narrowed, 'pages', source)).toEqual({ ...narrowed, mode: 'pages' })
+    expect(scopeForModeChange(narrowed, 'document', source)).toMatchObject({ mode: 'document' })
   })
 })

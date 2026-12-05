@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { IconAlertTriangle, IconCheck, IconClockPause, IconPlayerPlay, IconRefresh, IconX } from '../icons'
 import { api } from '../lib/api'
+import { downloadUrl } from '../lib/jobMedia'
 import type { Job, ServiceStatus } from '../types'
 
 export function JobsPanel({ jobs, status, demo, onClose, onJobsChange, onStatusChange, onNotice }: {
@@ -30,7 +31,8 @@ export function JobsPanel({ jobs, status, demo, onClose, onJobsChange, onStatusC
   const resume = async () => {
     if (demo) return
     try {
-      onStatusChange(await api.resumeService())
+      await api.resumeService()
+      onStatusChange(await api.status())
       onNotice('Generation resumed. Retry each paused job when ready.')
     } catch (error) {
       onNotice(error instanceof Error ? error.message : 'Generation could not be resumed.')
@@ -47,7 +49,7 @@ export function JobsPanel({ jobs, status, demo, onClose, onJobsChange, onStatusC
           {jobs.length === 0 ? <p className="empty-copy">No course jobs yet.</p> : jobs.map((job) => (
             <article className="job-row" key={job.id}>
               <div className={`job-icon ${job.status}`}>{job.status === 'complete' ? <IconCheck size={18} /> : job.status === 'failed' ? <IconAlertTriangle size={18} /> : <IconRefresh size={18} />}</div>
-              <div><strong>{job.kind}</strong><span>{job.status}{job.status === 'running' ? `, ${Math.round(job.progress)}%` : ''}</span>{job.error && <small>{job.error}</small>}{job.kind === 'live_export' && job.status === 'complete' && typeof job.result?.video_url === 'string' && job.result.video_url.startsWith('/media/live_exports/') && <a href={job.result.video_url} download>Download MP4</a>}</div>
+              <div><strong>{job.kind}</strong><span>{job.status}{job.status === 'running' ? `, ${Math.round(job.progress)}%` : ''}</span>{job.error && <small>{job.error}</small>}{downloadUrl(job) && <a href={downloadUrl(job)} download>Download MP4</a>}</div>
               <div className="job-actions">{(['queued', 'running'] as Job['status'][]).includes(job.status) && <button className="button compact" type="button" onClick={() => void act(job, 'cancel')}>Cancel</button>}{(['failed', 'paused'] as Job['status'][]).includes(job.status) && <button className="button compact" type="button" onClick={() => void act(job, 'retry')}><IconPlayerPlay size={15} aria-hidden="true" /> Retry</button>}</div>
             </article>
           ))}

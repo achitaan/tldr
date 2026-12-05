@@ -21,9 +21,11 @@ type Props = {
   pageIds?: number[]
   scopeLabel?: string
   onOpenOriginal?: () => void
+  /** Static portfolio demo: show the bundled original pages and never call the API. */
+  demo?: boolean
 }
 
-export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onRevisionChange, onDirtyChange, onMakeShorts, focusRevisionId, pageIds, scopeLabel, onOpenOriginal }: Props) {
+export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onRevisionChange, onDirtyChange, onMakeShorts, focusRevisionId, pageIds, scopeLabel, onOpenOriginal, demo = false }: Props) {
   const headingId = useId()
   const [revisions, setRevisions] = useState<ContentRevision[]>([])
   const [revisionId, setRevisionId] = useState<number>()
@@ -61,6 +63,16 @@ export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onR
       setAppliedSelectionKey(undefined)
       return
     }
+    if (demo) {
+      setRevisions([])
+      setRevisionId(undefined)
+      setDocument(undefined)
+      setIsProposal(false)
+      setError(undefined)
+      setLoading(false)
+      setLoadedSourceId(sourceId)
+      return
+    }
     const controller = new AbortController()
     let active = true
     setLoading(true)
@@ -79,7 +91,7 @@ export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onR
       if (active) { setLoadedSourceId(sourceId); setLoading(false) }
     })
     return () => { active = false; controller.abort() }
-  }, [sourceId])
+  }, [demo, sourceId])
 
   useEffect(() => {
     if (loading || sourceId === undefined || loadedSourceId !== sourceId || appliedSelectionKey === selectionKey) return
@@ -168,11 +180,11 @@ export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onR
   if (!document) return (
     <section className="notes-empty">
       <span className="study-eyebrow">{scopeLabel ? `${scopeLabel} · ` : ''}Original source fallback</span><h2>{source.title}</h2>
-      <p>{revisions.some((item) => item.accepted) ? 'No accepted structured notes cover this scope. The original source is shown instead.' : pendingCount ? `${pendingCount} structured revision${pendingCount === 1 ? ' is' : 's are'} pending review. Notes continue to show the original source until a revision is accepted.` : 'This source has no accepted structured notes yet.'}</p>
+      <p>{revisions.some((item) => item.accepted) ? 'No accepted structured notes cover this scope. The original source is shown instead.' : pendingCount ? `${pendingCount} structured revision${pendingCount === 1 ? ' is' : 's are'} pending review. Notes continue to show the original source until a revision is accepted.` : demo ? 'This static demo shows the original sample pages. Structured Notes are created in the local app.' : 'This source has no accepted structured notes yet.'}</p>
       <OriginalAction source={source} onOpenOriginal={onOpenOriginal} />
       <OriginalFallback pages={scopedPages} />
       {pendingCount > 0 && <label className="pending-revision-select">Review pending revision<select defaultValue="" onChange={(event) => { if (event.target.value) selectRevision(Number(event.target.value)) }}><option value="">Choose a revision</option>{[...revisions].filter((item) => !item.accepted).sort((a, b) => b.number - a.number).map((item) => <option key={item.id} value={item.id}>v{item.number} · pending</option>)}</select></label>}
-      <button className="study-button primary" type="button" disabled={Boolean(busy)} onClick={() => void extract()}>{busy === 'extract' ? 'Starting…' : pendingCount ? 'Extract another proposal' : 'Extract a proposal'}</button>
+      {!demo && <button className="study-button primary" type="button" disabled={Boolean(busy)} onClick={() => void extract()}>{busy === 'extract' ? 'Starting…' : pendingCount ? 'Extract another proposal' : 'Extract a proposal'}</button>}
     </section>
   )
 
