@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Lint, tests, build, migrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/tldr-frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+      - name: System packages for the offline renderer
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng libcairo2-dev libpango1.0-dev pkg-config fonts-liberation fonts-dejavu-core
+      - name: Install dependencies
+        run: |
+          python -m venv backend/.venv
+          backend/.venv/bin/python -m pip install -r backend/requirements-render.txt
+          npm ci --prefix frontend/tldr-frontend
+      - name: Verify (no AI credentials, throwaway data directory)
+        run: scripts/verify.sh
+      - name: Static demo smoke test (?demo=1, no API calls)
+        working-directory: frontend/tldr-frontend
+        run: |
+          npx vite preview --host 127.0.0.1 --port 4173 --strictPort &
+          PREVIEW=$!
+          trap 'kill $PREVIEW' EXIT
+          for i in $(seq 1 30); do curl -sf http://127.0.0.1:4173/ >/dev/null && break; sleep 1; done
+          node scripts/verify-demo.mjs
+
+  chapter-video-e2e:
+    name: Chapter-to-video end-to-end (manual)
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/tldr-frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng libcairo2-dev libpango1.0-dev pkg-config fonts-liberation fonts-dejavu-core
+      - run: |
+          python -m venv backend/.venv
+          backend/.venv/bin/python -m pip install -r backend/requirements-render.txt
+          npm ci --prefix frontend/tldr-frontend
+          npm run build --prefix frontend/tldr-frontend
+      - name: Run the end-to-end check (mocked provider, offline renderer)
+        run: backend/.venv/bin/python scripts/verify_chapter_video_e2e.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: chapter-video-e2e
+          path: artifacts/chapter-video-e2e/
