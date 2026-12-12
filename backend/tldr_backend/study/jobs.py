@@ -14,11 +14,13 @@ TERMINAL = {'complete','failed','cancelled','paused'}
 def cancelled(job_id):
     return not Job.objects.filter(pk=job_id,status='running').exists()
 
+# Heavy local media work (Manim/FFmpeg/Chromium/uploads) runs on the render lane so chat and generation stay responsive.
+RENDER_KINDS = ('render', 'live_compile', 'live_export', 'short_export', 'youtube_upload')
+
 def claim(kind):
     with transaction.atomic():
         query = Job.objects.filter(status='queued')
-        render_kinds = ['render', 'live_compile', 'live_export', 'youtube_upload']
-        query = query.filter(kind__in=render_kinds) if kind=='render' else query.exclude(kind__in=render_kinds)
+        query = query.filter(kind__in=RENDER_KINDS) if kind=='render' else query.exclude(kind__in=RENDER_KINDS)
         job = query.first()
         if job and Job.objects.filter(pk=job.id,status='queued').update(status='running',worker_active=True,progress=5,error='',updated_at=timezone.now()):
             job.status='running'
@@ -154,12 +156,13 @@ def render_job(job):
     def progress(value):
         details={}
         if isinstance(value,dict):
-            details={key:value[key] for key in ('stage','scene_id','completed','total','cached') if key in value}
+            details={'revision_id':revision.id, **{key:value[key] for key in ('stage','scene_id','completed','total','cached') if key in value}}
             if value.get('total',0)>0:
                 number=95 if value.get('stage')=='assembling' else 5+85*value.get('completed',0)/value['total']
             else:
                 number=value.get('progress',value.get('percent',5))
         else:
+            details={'revision_id':revision.id}
             number=value
         if isinstance(number,(float,int)):
             Job.objects.filter(pk=job.id,status='running').update(progress=max(5,min(95,int(number))),result=details,updated_at=timezone.now())

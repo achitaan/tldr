@@ -289,7 +289,8 @@ export type PracticeCheckpoint = {
 export type Job = {
   id: Id
   course: Id
-  kind: 'ingest' | 'chat' | 'lesson' | 'render' | 'live_compile' | 'live_export' | 'live_generate'
+  lesson?: Id | null
+  kind: 'ingest' | 'chat' | 'lesson' | 'render' | 'live_compile' | 'live_export' | 'live_generate' | 'short_compile' | 'short_export' | 'short_propose' | 'youtube_upload'
   status: 'queued' | 'running' | 'complete' | 'failed' | 'cancelled' | 'paused'
   progress: number
   error?: string
@@ -312,6 +313,17 @@ export type StudyItem = {
   completed: boolean
 }
 
+export type RenderingStatus = {
+  ready?: boolean
+  available?: boolean
+  detail?: string
+  manim?: boolean
+  speech?: boolean
+  speech_engine?: string | null
+  ffmpeg?: boolean
+  latex?: { ready?: boolean }
+}
+
 export type ServiceStatus = {
   provider: string
   model: string
@@ -321,7 +333,8 @@ export type ServiceStatus = {
   ocr_available: boolean
   embedding_enabled: boolean
   embedding_model?: string
-  worker: string | { status?: string }
+  worker: string | { status?: string; running?: boolean; heartbeat?: string | null }
+  rendering?: RenderingStatus
 }
 
 export type CourseBundle = {

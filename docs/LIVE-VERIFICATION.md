@@ -6,7 +6,7 @@ Implementation: `codex/tldr-implementation`, based on `4a45ec20f2b3138e320650e10
 
 The subsequent accuracy layer passed **168 backend tests**, **67 frontend tests**, lint, production build, Django system checks and migration dry-run. A fresh independent reviewer passed 28 focused evidence/answer tests and found no blocking issue. Two minor report labels from that review were corrected. Additive migration 0010 was applied only to the backed-up isolated database.
 
-`node frontend/tldr-frontend/scripts/verify-evidence-browser.mjs` passed against the actual local API in Chrome: wrong 9 ns endpoint rejected against 8 ns, compilation/cache reuse blocked without approval, stale evidence saves rejected, guided source controls and unsaved script blocking, local package download with no external review requests or approvals, and desktop/mobile reports without horizontal overflow. The test restores the original pending map after exercising failures. Evidence: `artifacts/evidence-verification/results.json`, review-package JSON and report PNGs.
+The since-removed `verify-evidence-browser.mjs` browser script passed against the actual local API in Chrome: wrong 9 ns endpoint rejected against 8 ns, compilation/cache reuse blocked without approval, stale evidence saves rejected, guided source controls and unsaved script blocking, local package download with no external review requests or approvals, and desktop/mobile reports without horizontal overflow. The test restores the original pending map after exercising failures. Evidence: `artifacts/evidence-verification/results.json`, review-package JSON and report PNGs.
 
 `artifacts/evidence-verification/preservation.json` confirms all **14 published revision rows retained identical column values** across migration/preparation, and the real isolated database contains **zero human review records**. All 280 original/copied media hashes still match. Synthetic approvals in unit tests are test fixtures, not actual content reviews. The installer leaves new compilation pending a real human decision.
 
@@ -20,7 +20,7 @@ Automatic approval review rejected adding an additional Gemini review call witho
 
 After merging `55a5d75` (course outline, persistent chats, Video/Notes workspaces and theme), the full backend suite passed **140 tests**. Frontend tests passed **67 tests**, including the incoming UI tests and a regression for complete live context serialization. Lint and the production build passed. The existing nonblocking large-chunk warning remains.
 
-`node frontend/tldr-frontend/scripts/verify-ui-merge.mjs` passed in Chrome: direct reader URLs, hidden-player pause, preserved playback position and inner tab, chat draft/back navigation, sidebar toggles, live attachment, legacy/live lesson filtering, course isolation, and layouts at 1600/1024/390 pixels without page overflow. Light desktop and dark mobile screenshots were inspected. Evidence: `artifacts/ui-merge-verification/results.json` and adjacent PNGs.
+The since-removed `verify-ui-merge.mjs` browser script passed in Chrome: direct reader URLs, hidden-player pause, preserved playback position and inner tab, chat draft/back navigation, sidebar toggles, live attachment, legacy/live lesson filtering, course isolation, and layouts at 1600/1024/390 pixels without page overflow. Light desktop and dark mobile screenshots were inspected. Evidence: `artifacts/ui-merge-verification/results.json` and adjacent PNGs.
 
 The real tutor browser test passed again after the merge: the server accepted versioned exploration overrides and canonical time; fullscreen and unavailable-audio recovery passed. The merge retains an explicit API field allowlist rather than sending display-only segment metadata. The reader now follows the incoming dark theme; canonical exports retain their standalone appearance.
 
@@ -86,7 +86,7 @@ The actual course download is `artifacts/course-8-export.zip`; its inspection re
 Run from the implementation worktree in PowerShell. These commands use the existing dependency runtime but this worktree's application code and an isolated data directory.
 
 ```powershell
-$py = 'C:\Users\Achita\Documents\ChatGPT\tldr\backend\.venv\Scripts\python.exe'
+$py = '<repo>\backend\.venv\Scripts\python.exe'
 $env:TLDR_DATA_DIR = Join-Path (Get-Location) 'artifacts/baseline-data'
 Push-Location backend/tldr_backend
 & $py manage.py check
@@ -108,13 +108,10 @@ Pop-Location
 With the isolated example API on 8766 and frontend on 5174 (see the launcher in [LIVE-STUDY.md](LIVE-STUDY.md)):
 
 ```powershell
-node frontend/tldr-frontend/scripts/verify-live-browser.mjs
 & $py scripts/prepare_practice_fixture.py
-node frontend/tldr-frontend/scripts/verify-practice-browser.mjs
-node frontend/tldr-frontend/scripts/verify-tutor-browser.mjs
 & $py scripts/verify_live_media.py
 & $py scripts/prepare_live_workspace.py --verify-baseline artifacts/live-data/preservation-baseline.json
-& $py scripts/verify_preserved_rows.py --original 'C:\Users\Achita\Documents\ChatGPT\tldr\backend\tldr_backend\local_data\study.sqlite3' --copy artifacts/live-data/study.sqlite3 --output artifacts/live-data/preservation-rows-final.json
+& $py scripts/verify_preserved_rows.py --original '<repo>\backend\tldr_backend\local_data\study.sqlite3' --copy artifacts/live-data/study.sqlite3 --output artifacts/live-data/preservation-rows-final.json
 git diff --check
 ```
 

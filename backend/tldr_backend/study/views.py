@@ -529,7 +529,7 @@ class LessonViewSet(ScopedViewSet):
         if revision.format != 'legacy_manim':
             raise serializers.ValidationError('Use live-revisions export for a live lesson.')
         existing=lesson.jobs.filter(kind='render',status__in=['queued','running'],payload__revision_id=revision.id).first()
-        job=existing or Job.objects.create(course=lesson.course,lesson=lesson,kind='render',payload={'revision_id':revision.id})
+        job=existing or Job.objects.create(course=lesson.course,lesson=lesson,kind='render',payload={'revision_id':revision.id},result={'revision_id':revision.id})
         return Response({'job':JobSerializer(job).data},status=202)
     def perform_destroy(self,instance):
         await_idle(instance.jobs.all())
@@ -554,7 +554,7 @@ class JobViewSet(ScopedViewSet):
         job=self.get_object()
         if job.status not in {'failed','paused'}: return Response({'detail':'Only failed or paused jobs can be retried.'},status=409)
         if job.worker_active: return Response({'detail':'The previous operation is still stopping.'},status=409)
-        if job.kind in {'chat','lesson'} and not configuration()['generation_enabled']:
+        if job.kind in {'chat','lesson','live_generate','short_propose'} and not configuration()['generation_enabled']:
             return Response({'detail':'Resolve generation configuration or quota pause before retrying.'},status=409)
         job.status='queued';job.error='';job.progress=0;job.save(update_fields=['status','error','progress','updated_at'])
         if job.kind=='chat': Message.objects.filter(pk=job.payload.get('message_id')).update(status='pending',content='')
@@ -613,7 +613,7 @@ def serve_media(request,path):
     if not target.is_relative_to(settings.MEDIA_ROOT.resolve()) or not target.is_file():
         return HttpResponse(status=404)
     # Never render uploaded originals as active browser content.
-    content_type=mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
+    content_type='text/vtt; charset=utf-8' if target.suffix.lower()=='.vtt' else (mimetypes.guess_type(target.name)[0] or 'application/octet-stream')
     size=target.stat().st_size
     byte_range=request.headers.get('Range')
     if byte_range:

@@ -1,16 +1,26 @@
 # TLDR
 
-The isolated implementation adds [source-linked Notes and narrated live lessons](docs/LIVE-STUDY.md), with local timing/calculus examples, optional exploration and practice, and canonical SVG-to-MP4 export. Its separate launcher uses ports 5174/8766. See the [verification record](docs/LIVE-VERIFICATION.md) for tested behavior and pending checks.
+TLDR is a local study workspace: keep a course's sources together, read them as structured **Notes** with source links, ask a course-scoped tutor that cites its evidence, practise with flashcards and quizzes, and turn a chapter or slide range into a narrated, captioned video **Lesson** or a short **Short**. Everything runs on your machine; AI generation is optional and off until you configure it.
 
-The [evidence review workflow](docs/EVIDENCE-REVIEW.md) adds versioned runtime prompts, claim-level source anchors, exact equation and numerical checks, immutable review history and a human approval gate for new lessons. Semantic review packages are prepared locally; no additional AI review transfer is enabled.
+React, TypeScript and Vite provide the workspace. Django REST Framework stores courses, conversations, annotations, study items and lesson revisions in SQLite (with FTS5 retrieval scoped to the current course). Gemini, when configured, supplies structured answers and storyboards; local code validates them before Manim or the live player renders anything. A persistent job worker runs generation and rendering.
 
-A local desktop-browser study workspace: keep course sources together, ask image-aware questions with citations, and turn concepts into narrated visual lessons you can pause and question.
+Where to read next:
 
-The current interface is a functional prototype. The user requested a later redesign; the prioritized [UI checklist](docs/UI-REDESIGN-CHECKLIST.md) records that deferred work. Local LaTeX rendering now covers chat, source previews, study notes, quizzes and both sides of flashcards.
+- [Project overview](docs/PROJECT-OVERVIEW.md): architecture, source-to-lesson pipeline, memory and retrieval, remaining work.
+- [Chapter to video verification](docs/CHAPTER-TO-VIDEO-VERIFICATION.md): reproducible fresh-setup steps and the end-to-end check.
+- [Live study](docs/LIVE-STUDY.md), [Shorts](docs/SHORTS.md), [evidence review](docs/EVIDENCE-REVIEW.md) and the [API contract](docs/API.md).
+- [Live verification record](docs/LIVE-VERIFICATION.md) and [UI checklist](docs/UI-REDESIGN-CHECKLIST.md) for tested behaviour and deferred design work.
 
-The [complete project overview](docs/PROJECT-OVERVIEW.md) covers the architecture, source-to-lesson pipeline, memory/RAG, current verification, remaining work, and the selected Cinema Video / Margin Notes frontend direction.
+## Run on Linux or macOS
 
-React and TypeScript provide the workspace. Django REST Framework stores courses, conversations, annotations, study items and lesson revisions in SQLite. Retrieval searches only the current course. Gemini supplies structured answers and storyboards; local code validates them before Manim renders video.
+Requires Python 3.10+ and Node.js 22. For local video rendering on Debian/Ubuntu also install `ffmpeg espeak-ng libcairo2-dev libpango1.0-dev pkg-config` (narration falls back to offline `espeak-ng` when Windows System.Speech is unavailable). Tesseract is needed for screenshots and scanned pages.
+
+```bash
+scripts/setup.sh --with-renderer
+scripts/start.sh
+```
+
+Open **http://127.0.0.1:5173**. `scripts/verify.sh` runs lint, the frontend and backend tests, the Django checks and the migration-drift check against a throwaway data directory without loading AI credentials. CI runs the same script.
 
 ## Run on Windows
 
@@ -24,6 +34,8 @@ In PowerShell, from this repository:
 ```
 
 Open **http://127.0.0.1:5173**. Keep the launcher running; Ctrl+C stops its API, worker and frontend processes. Logs are under `artifacts/logs/`.
+
+`scripts\start-live.ps1` is a separate, isolated developer instance (ports 5174/8766, data under `artifacts/live-data`) for verification runs; use `start.ps1` for normal local use. The old `?reader=1` links still open Notes.
 
 The static portfolio preview is **http://127.0.0.1:5173/?demo=1**. It uses original sample material and makes no AI requests. Real uploads belong in the local workspace, never in a public deployment.
 
@@ -80,7 +92,7 @@ The storyboard also supports a separate [teaching plan](docs/TEACHING-PLAN.md): 
 
 Supported visuals are controlled equations, sampled graphs, geometry, processes, circuit symbols, bus links and timing signals. Verified calculations are deliberately bounded. Other diagrams are conceptual illustrations, not circuit or physics simulations. Unsupported scenes require correction rather than arbitrary generated code execution.
 
-One generation lane and one rendering lane run at a time. Jobs persist; rendering reuses unchanged scene and narration caches. See [rendering documentation](docs/RENDERING.md) for the schema, sample fixtures and rendering commands. See [API contract](docs/API.md) for local integration.
+One generation lane and one rendering lane run at a time. The rendering lane handles Manim renders, live compiles and exports, Short exports and YouTube uploads (see `RENDER_KINDS` in `study/jobs.py`); everything else uses the generation lane. Jobs persist; rendering reuses unchanged scene and narration caches. See [rendering documentation](docs/RENDERING.md) for the schema, sample fixtures and rendering commands. See [API contract](docs/API.md) for local integration.
 
 ## Development and verification
 

@@ -3,7 +3,9 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', 'TLDR_')
-  const port = env.TLDR_BACKEND_PORT === '8766' ? '8766' : '8765'
+  // The launchers set TLDR_BACKEND_PORT; accept any valid unprivileged port and fall back to the default API port.
+  const requested = Number(env.TLDR_BACKEND_PORT)
+  const port = Number.isInteger(requested) && requested >= 1024 && requested <= 65535 ? String(requested) : '8765'
   return {
   plugins: [react()],
   optimizeDeps: {

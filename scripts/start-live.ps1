@@ -26,7 +26,7 @@ try {
     $processes += Start-Process -FilePath $PythonExe -ArgumentList @('manage.py','study_worker') -WorkingDirectory $BackendRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logDirectory 'worker.log') -RedirectStandardError (Join-Path $logDirectory 'worker-error.log')
     $nodeExe = (Get-Command node.exe).Source
     $processes += Start-Process -FilePath $nodeExe -ArgumentList @(('"' + $viteEntry + '"'),'--host','127.0.0.1','--port','5174','--strictPort') -WorkingDirectory $FrontendRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $logDirectory 'web.log') -RedirectStandardError (Join-Path $logDirectory 'web-error.log')
-    Write-Host 'Live study: http://127.0.0.1:5174/?reader=1&course=8. Ctrl+C stops only these processes.'
+    Write-Host 'Live study: http://127.0.0.1:5174/. Ctrl+C stops only these processes.'
     while ($true) {
         foreach ($child in $processes) { if ($child.HasExited) { throw "An isolated TLDR process exited. See $logDirectory." } }
         Start-Sleep -Seconds 1

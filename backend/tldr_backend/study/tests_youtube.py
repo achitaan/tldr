@@ -139,6 +139,7 @@ class YouTubeTestCase(TestCase):
 
 
 class OAuthTests(YouTubeTestCase):
+    @patch.object(youtube.os, "name", "nt")
     @patch.dict(
         os.environ,
         {"TLDR_YOUTUBE_CLIENT_ID": "desktop-id", "TLDR_YOUTUBE_CLIENT_SECRET": "desktop-secret"},
@@ -164,6 +165,7 @@ class OAuthTests(YouTubeTestCase):
             with self.assertRaisesRegex(youtube.YouTubeError, "already used"):
                 youtube.complete_oauth("code", raw_state)
 
+    @patch.object(youtube.os, "name", "nt")
     @patch.dict(
         os.environ,
         {"TLDR_YOUTUBE_CLIENT_ID": "desktop-id", "TLDR_YOUTUBE_CLIENT_SECRET": "desktop-secret"},
