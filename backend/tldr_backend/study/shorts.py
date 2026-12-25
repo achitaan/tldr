@@ -25,7 +25,7 @@ from .live import (
 )
 from .shorts_models import BackgroundAsset, ShortDraft, ShortRevision, ShortSeries
 
-SHORT_COMPILER_VERSION = 'short-v1.0'
+SHORT_COMPILER_VERSION = 'short-v1.1'
 SHORT_EXPORT_VERSION = 'short-export-v1'
 
 
@@ -365,6 +365,51 @@ def _next_revision_number(short):
     return (short.revisions.aggregate(value=Max('number'))['value'] or 0) + 1
 
 
+CAPTION_CHARACTERS = 70
+
+
+def _caption_chunks(text):
+    """Break a sentence into pieces that fit on screen, evenly sized so no word is left alone."""
+    words, count = text.split(), max(1, math.ceil(len(text) / CAPTION_CHARACTERS))
+    while True:
+        target, chunks = len(text) / count, ['']
+        for word in words:
+            joined = f'{chunks[-1]} {word}'.strip()
+            if chunks[-1] and len(chunks) < count and len(joined) > target + len(word) / 2:
+                chunks.append(word)
+            else:
+                chunks[-1] = joined
+        if count >= len(words) or max(map(len, chunks)) <= CAPTION_CHARACTERS:
+            return chunks
+        count += 1
+
+
+def caption_phrases(text, audio, start, end):
+    """Time sentences by the speech engine's marks; share a long sentence's time by length."""
+    from .rendering.renderer import speech_cues
+    try:
+        marks = json.loads((audio.parent / 'speechmarks.json').read_text(encoding='utf-8-sig')).get('marks', [])
+    except (OSError, ValueError):
+        marks = []
+    cues, _ = speech_cues(text, marks, end - start)
+    pieces = []
+    for cue in cues:
+        chunks, spoken = _caption_chunks(cue['text']), 0
+        total = sum(map(len, chunks))
+        for chunk in chunks:
+            begin = start + cue['start_seconds'] + (cue['end_seconds'] - cue['start_seconds']) * spoken / total
+            pieces.append((begin, chunk))
+            spoken += len(chunk)
+    phrases = []
+    for index, (_, chunk) in enumerate(pieces):
+        begin = phrases[-1]['end_seconds'] if phrases else start
+        finish = pieces[index + 1][0] if index + 1 < len(pieces) else end
+        if finish <= begin:
+            raise ValueError('Narration timing is too short to caption. Edit the script and build again.')
+        phrases.append({'text': chunk, 'start_seconds': begin, 'end_seconds': finish})
+    return phrases
+
+
 def compile_job(job):
     from .jobs import cancelled
     from .models import Job
@@ -389,7 +434,7 @@ def compile_job(job):
     bundle_root.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=f'job-{job.pk}-', dir=bundle_root) as temporary:
         output = Path(temporary)
-        offset_frames, timeline, audio_paths, speech_keys = 0, [], [], []
+        offset_frames, timeline, phrases, audio_paths, speech_keys = 0, [], [], [], []
         for index, segment in enumerate(definition['segments']):
             if cancelled(job.pk):
                 raise InterruptedError('Short compilation cancelled.')
@@ -402,6 +447,7 @@ def compile_job(job):
                 'start_seconds': start, 'end_seconds': end,
                 'text': _spoken_text(segment), 'visual': segment['visual'],
             })
+            phrases.extend(caption_phrases(_spoken_text(segment), audio, start, end))
             audio_paths.append(audio)
             speech_keys.append(key)
             offset_frames += frames
@@ -425,8 +471,8 @@ def compile_job(job):
                 with wave.open(str(path), 'rb') as source:
                     destination.writeframes(source.readframes(source.getnframes()))
         captions = 'WEBVTT\n\n' + '\n\n'.join(
-            f'{segment["id"]}\n{_vtt_time(segment["start_seconds"])} --> {_vtt_time(segment["end_seconds"])}\n{segment["text"]}'
-            for segment in timeline
+            f'{index}\n{_vtt_time(phrase["start_seconds"])} --> {_vtt_time(phrase["end_seconds"])}\n{phrase["text"]}'
+            for index, phrase in enumerate(phrases, 1)
         ) + '\n'
         (output / 'captions.vtt').write_text(captions, encoding='utf-8')
         (output / 'transcript.txt').write_text('\n\n'.join(item['text'] for item in timeline) + '\n', encoding='utf-8')
@@ -434,10 +480,7 @@ def compile_job(job):
             'version': 1, 'format': 'short_v1', 'width': 1080, 'height': 1920, 'fps': 30,
             'definition_hash': speech_digest, 'duration_seconds': duration,
             'segments': timeline,
-            'caption_phrases': [
-                {'text': item['text'], 'start_seconds': item['start_seconds'], 'end_seconds': item['end_seconds']}
-                for item in timeline
-            ],
+            'caption_phrases': phrases,
             'practice': [],
             'alignment': {
                 'method': 'measured_pcm_phrase_boundaries', 'sample_rate': 16000,

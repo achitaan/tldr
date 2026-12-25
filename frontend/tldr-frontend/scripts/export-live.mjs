@@ -32,14 +32,15 @@ try {
   await page.goto(origin + '/?render=1')
   await page.waitForFunction(() => typeof window.tldrRender === 'function')
   await page.evaluate(() => document.fonts.ready)
+  // Limit by frame count: a duration limit can drop the last frame of a lesson that ends just inside it.
+  const count = Math.ceil(input.manifest.duration_seconds * input.fps)
   encoder = spawn(input.ffmpeg, ['-y', '-v', 'error', '-f', 'image2pipe', '-framerate', String(input.fps), '-i', 'pipe:0', '-i', input.audio, '-i', input.captions,
     '-map', '0:v', '-map', '1:a', '-map', '2:s', '-c:v', 'libx264', '-preset', 'fast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-c:s', 'mov_text',
-    '-t', String(input.manifest.duration_seconds), '-movflags', '+faststart', input.output], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true })
+    '-frames:v', String(count), '-movflags', '+faststart', input.output], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true })
   let encoderError = ''
   encoder.stderr.on('data', data => { encoderError = (encoderError + data).slice(-6000) })
   const exit = once(encoder, 'exit')
   encoder.stdin.on('error', () => {})
-  const count = Math.ceil(input.manifest.duration_seconds * input.fps)
   const evidence = []
   const frameFolder = resolve(dirname(input.evidence), 'frames')
   await mkdir(frameFolder, { recursive: true })

@@ -114,6 +114,24 @@ class ShortsTests(TestCase):
             width=1280, height=720, duration_seconds=30)
         self.assertEqual(pick_background(self.course.pk), footage)
 
+    def test_long_narration_is_captioned_in_short_measured_phrases(self):
+        from .shorts import caption_phrases
+        first = 'Glycolysis splits glucose.'
+        text = first + ' ' + 'It yields two molecules of ATP and two of NADH before the citric acid cycle begins in the matrix.'
+        with tempfile.TemporaryDirectory() as folder:
+            audio = Path(folder) / 'narration.wav'
+            (Path(folder) / 'speechmarks.json').write_text(json.dumps({'marks': [
+                {'seconds': 0, 'character_position': 0, 'character_count': len(first), 'text': first},
+                {'seconds': 2.5, 'character_position': len(first) + 1, 'character_count': 9, 'text': 'It'},
+            ]}))
+            phrases = caption_phrases(text, audio, 10, 20)
+        self.assertEqual(phrases[0], {'text': first, 'start_seconds': 10, 'end_seconds': 12.5})
+        self.assertEqual(' '.join(item['text'] for item in phrases), text)
+        self.assertTrue(all(len(item['text']) <= 70 for item in phrases))
+        self.assertEqual(phrases[-1]['end_seconds'], 20)
+        for before, after in zip(phrases, phrases[1:]):
+            self.assertEqual(before['end_seconds'], after['start_seconds'])
+
     def approve(self):
         response = self.client.post(f'/api/shorts/{self.short.pk}/review/', {
             'version': self.short.version, 'decision': 'approve',
