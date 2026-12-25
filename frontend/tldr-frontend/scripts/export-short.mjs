@@ -1,8 +1,8 @@
 /** Fixed-time capture of the production scene, streamed to FFmpeg without playback. */
-import { chromium } from '@playwright/test'
+import { launchBrowser } from './launch-browser.mjs'
 import { createServer } from 'node:http'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
-import { existsSync, createReadStream, statSync } from 'node:fs'
+import { createReadStream, statSync } from 'node:fs'
 import { resolve, extname, sep, dirname } from 'node:path'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -35,10 +35,7 @@ await once(server, 'listening')
 const origin = `http://127.0.0.1:${server.address().port}`
 let browser, encoder
 try {
-  // Use the installed desktop Chrome if Chromium has not been installed separately.
-  const candidates = [process.env.TLDR_CHROMIUM_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].filter(Boolean)
-  const executablePath = candidates.find(path => existsSync(path))
-  browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) })
+  browser = await launchBrowser()
   const context = await browser.newContext({ viewport: { width: input.width, height: input.height }, deviceScaleFactor: 1, serviceWorkers: 'block' })
   await context.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort())
   const page = await context.newPage()
@@ -65,7 +62,7 @@ try {
     if (checkpoint) evidence.push({ frame, time, state })
     const pixels = await page.screenshot({ type: 'jpeg', quality: 95 })
     if (checkpoint) await page.screenshot({ type: 'png', path: resolve(frameFolder, `frame-${String(frame).padStart(5, '0')}.png`) })
-    if (frame % 300 === 0) await writeFile(resolve(dirname(input.evidence), 'progress.json'), JSON.stringify({ frame, total: count }))
+    if (frame % 30 === 0) await writeFile(resolve(dirname(input.evidence), 'progress.json'), JSON.stringify({ frame, total: count }))
     if (!encoder.stdin.write(pixels)) await once(encoder.stdin, 'drain')
     if (errors.length) throw new Error(errors.join('\n'))
   }

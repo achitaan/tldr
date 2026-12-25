@@ -22,6 +22,7 @@ import {
   type Rotation,
 } from '../lib/geometry'
 import type { CitationTarget, Course, Region, Source, SourcePage } from '../types'
+import { AddSource, type AddSourceMode } from './AddSource'
 import { ConfirmDialog } from './ConfirmDialog'
 import { MathText } from './MathText'
 import { readingBlocks } from '../lib/reading'
@@ -76,7 +77,7 @@ export function SourceWorkspace({
   const [previewMath, setPreviewMath] = useState(false)
   const [workspaceMode, setWorkspaceMode] = useState<'reading' | 'source'>('reading')
   const [saving, setSaving] = useState(false)
-  const [showAdd, setShowAdd] = useState<'file' | 'text' | 'web' | null>(null)
+  const [showAdd, setShowAdd] = useState<AddSourceMode | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const pendingCitation = useRef<{ pageId: SourcePage['id']; regionId?: Region['id'] } | null>(null)
@@ -192,7 +193,7 @@ export function SourceWorkspace({
     try {
       if (demo) replacePage({ ...page, text, corrected: true })
       else replacePage(await api.updatePage(page.id, text))
-      onNotice('Page text saved and queued for retrieval reindexing.')
+      onNotice('Page text saved. The tutor now uses your correction.')
     } catch (error) {
       onNotice(error instanceof Error ? error.message : 'Page text could not be saved.')
     } finally {
@@ -228,7 +229,7 @@ export function SourceWorkspace({
     }
   }
 
-  const openAddSource = (mode: 'file' | 'text' | 'web') => {
+  const openAddSource = (mode: AddSourceMode) => {
     if (dirty && !window.confirm('Discard the unsaved source draft before adding another source?')) return
     setShowAdd(mode)
   }
@@ -238,8 +239,8 @@ export function SourceWorkspace({
       <section className="source-workspace" aria-label="Source workspace" data-active={active}>
         <div className="empty-state notes-source-empty" aria-labelledby="empty-source-title">
           <IconPhoto size={34} aria-hidden="true" />
-          <h2 id="empty-source-title">{source ? source.status === 'error' ? 'Source ingestion failed' : `Preparing ${source.title}` : 'Bring in a source'}</h2>
-          <p>{source ? source.error || 'The source is queued for extraction. Pages and editable text will appear here when ingestion completes.' : 'Add a PDF, image, or text note. Extracted text and page visuals stay together.'}</p>
+          <h2 id="empty-source-title">{source ? source.status === 'error' ? 'This source could not be read' : `Preparing ${source.title}` : 'Bring in a source'}</h2>
+          <p>{source ? source.error || 'Reading the pages now. They appear here when this finishes.' : 'Add a PDF, image, or text note. Extracted text and page visuals stay together.'}</p>
           <div className="button-row">
             <button className={source ? 'button' : 'button primary'} type="button" onClick={() => openAddSource('file')}>
               <IconFilePlus size={18} aria-hidden="true" /> Upload source
@@ -250,7 +251,7 @@ export function SourceWorkspace({
             {source && <button className="button danger-ghost" type="button" onClick={() => setConfirmDelete(true)}><IconTrash size={18} aria-hidden="true" /> Remove source</button>}
             <button className="button" type="button" onClick={() => openAddSource('web')}>Import webpage</button>
           </div>
-          {showAdd && <AddSource mode={showAdd} courseId={courseId} demo={demo} onClose={() => setShowAdd(null)} onAdded={(next) => { onSourcesChange([...sources, next]); setSourceId(next.id); onRefresh() }} onNotice={onNotice} />}
+          {showAdd && <AddSource initialMode={showAdd} courseId={courseId} demo={demo} onClose={() => setShowAdd(null)} onAdded={(added) => { onSourcesChange([...sources, ...added]); setSourceId(added[0].id); setPageIndex(0); onRefresh() }} onNotice={onNotice} />}
           {confirmDelete && source && <ConfirmDialog title={`Remove ${source.title}?`} message="This removes the queued source and any extracted content. This cannot be undone." confirmLabel="Remove source" busy={deleting} onCancel={() => setConfirmDelete(false)} onConfirm={() => void deleteSource()} />}
         </div>
       </section>
@@ -390,7 +391,7 @@ export function SourceWorkspace({
           )}
         </aside>
       </div>}
-      {showAdd && <AddSource mode={showAdd} courseId={courseId} demo={demo} onClose={() => setShowAdd(null)} onAdded={(next) => { onSourcesChange([...sources, next]); setSourceId(next.id); onRefresh() }} onNotice={onNotice} />}
+      {showAdd && <AddSource initialMode={showAdd} courseId={courseId} demo={demo} onClose={() => setShowAdd(null)} onAdded={(added) => { onSourcesChange([...sources, ...added]); setSourceId(added[0].id); setPageIndex(0); onRefresh() }} onNotice={onNotice} />}
       {confirmDelete && <ConfirmDialog title={`Remove ${source.title}?`} message={`${dirty ? 'Your unsaved page or region changes will be discarded. ' : ''}This removes the source, its page images, extracted text, and regions from this course. Existing lesson videos may retain copies; delete the course to remove its lessons and render cache. This cannot be undone.`} confirmLabel="Remove source" busy={deleting} onCancel={() => setConfirmDelete(false)} onConfirm={() => void deleteSource()} />}
     </section>
   )
@@ -562,73 +563,4 @@ function DemoDiagram({ kind, width, height }: { kind?: SourcePage['demo_kind']; 
     </g>
   )
   return <g><text x={width / 2} y={height / 2} textAnchor="middle" className="diagram-note">Page image unavailable</text></g>
-}
-
-function AddSource({ mode, courseId, demo, onClose, onAdded, onNotice }: {
-  mode: 'file' | 'text' | 'web'
-  courseId: Course['id']
-  demo: boolean
-  onClose: () => void
-  onAdded: (source: Source) => void
-  onNotice: (message: string) => void
-}) {
-  const [title, setTitle] = useState('')
-  const [textValue, setTextValue] = useState('')
-  const [url, setUrl] = useState('')
-  const [file, setFile] = useState<File | null>(null)
-  const [busy, setBusy] = useState(false)
-  const valid = mode === 'file' ? Boolean(file) : mode === 'web' ? url.startsWith('https://') : title.trim().length > 0 && textValue.trim().length > 0
-
-  const submit = async (event: React.FormEvent) => {
-    event.preventDefault()
-    if (!valid) return
-    if (demo) {
-      onNotice('Demo mode is read-only. Open the local app to import your own sources.')
-      onClose()
-      return
-    }
-    setBusy(true)
-    try {
-      const source = mode === 'file' && file
-        ? await api.uploadSource(courseId, file)
-        : mode === 'web' ? await api.createWebSource(courseId, url.trim(), title)
-        : await api.createTextSource(courseId, title, textValue)
-      onAdded(source)
-      onNotice('Source added. Ingestion continues in the activity queue.')
-      onClose()
-    } catch (error) {
-      onNotice(error instanceof Error ? error.message : 'Source could not be added.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose() }}>
-      <section className="modal" role="dialog" aria-modal="true" aria-labelledby="add-source-title">
-        <header><div><span className="quiet-label">Course source</span><h2 id="add-source-title">{mode === 'file' ? 'Upload a document' : mode === 'web' ? 'Import a webpage' : 'Add a text note'}</h2></div><button className="button compact" type="button" onClick={onClose}>Close</button></header>
-        <form onSubmit={submit}>
-          {mode === 'file' ? (
-            <label className="file-drop">Choose a PDF, image, text, or Markdown file
-              <input type="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.txt,.md" onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
-              <small>{file ? `${file.name} (${Math.ceil(file.size / 1024)} KB)` : 'Maximum 20 MB. PDFs may contain up to 100 pages.'}</small>
-            </label>
-          ) : mode === 'web' ? (
-            <>
-              <label>Webpage URL<input type="url" required maxLength={2048} placeholder="https://tutorial.math.lamar.edu/Classes/CalcI/DerivativeIntro.aspx" value={url} onChange={(event) => setUrl(event.target.value)} /></label>
-              <label>Title (optional)<input maxLength={240} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
-              <p className="inline-note">Imports one public HTTPS page. Source TeX and image descriptions are retained when available. Images, interactive content, and scripts are not imported. Use the original page or upload a PDF for diagrams.</p>
-            </>
-          ) : (
-            <>
-              <label>Title<input value={title} onChange={(event) => setTitle(event.target.value)} /></label>
-              <label>Text<textarea value={textValue} onChange={(event) => setTextValue(event.target.value)} rows={10} /></label>
-            </>
-          )}
-          {demo && <p className="inline-note">This public demo never uploads files or calls the API.</p>}
-          <div className="button-row end"><button className="button primary" type="submit" disabled={!valid || busy}>{busy ? 'Adding source' : demo ? 'Close demo notice' : 'Add source'}</button></div>
-        </form>
-      </section>
-    </div>
-  )
 }

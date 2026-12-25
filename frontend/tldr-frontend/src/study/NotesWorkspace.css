@@ -57,3 +57,13 @@
   color: var(--study-muted);
   font-size: .75rem;
 }
+
+.notes-empty .notes-original-fallback > section { padding: 0; border: 0; background: transparent; }
+.notes-original-fallback { padding: 0; border: 0; background: transparent; }
+.note-block .note-page { margin: 0 0 .5rem; color: var(--study-muted); font: .75rem var(--font-ui); }
+.note-block-editor textarea { min-height: 0; font: .9rem/1.55 var(--font-ui); }
+.note-review-details > summary { cursor: pointer; color: var(--study-muted); font-size: .8rem; }
+.note-review-details[open] { display: grid; gap: .7rem; }
+.note-review-details[open] > summary { margin-bottom: .5rem; }
+.theme-dark .note-block.uncertain { background: #342c1f; border-color: #7d6233; }
+.theme-dark .note-issues { background: #40331e; color: #f3d3a2; }

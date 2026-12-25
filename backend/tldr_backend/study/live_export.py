@@ -19,6 +19,34 @@ from .rendering.renderer import _run, ffmpeg_path
 EXPORT_VERSION = 'svg-capture-1'
 
 
+def report_frames(job_id, folder, cancelled):
+    """Wrap the cancellation poll so Activity follows the frame count of a long export."""
+    seen = None
+
+    def poll():
+        nonlocal seen
+        try:
+            record = json.loads((folder / 'progress.json').read_text(encoding='utf-8'))
+            percent = 10 + int(85 * record['frame'] / record['total'])
+        except (OSError, ValueError, KeyError, TypeError, ZeroDivisionError):
+            percent = seen
+        if percent != seen:
+            seen = percent
+            Job.objects.filter(pk=job_id, status='running').update(progress=percent, updated_at=timezone.now())
+        return cancelled()
+    return poll
+
+
+def capture_frames(run, node, script, request_path, cancelled):
+    """Run a frame-capture script, explaining the one failure a person can fix themselves."""
+    try:
+        run([node, str(script), str(request_path)], cancelled=cancelled, cwd=str(script.parents[1]), timeout=3600)
+    except RuntimeError as exc:
+        if 'TLDR_NO_BROWSER' in str(exc):
+            raise ValueError('Exporting a video needs Chrome or Chromium. Install one, or set TLDR_CHROMIUM_PATH in .env.local, then try again.') from exc
+        raise
+
+
 def inspect_export(path, duration):
     import av
     with av.open(str(path)) as container:
@@ -108,7 +136,7 @@ def export_job(job):
     stop = lambda: cancelled(job.id)
     Job.objects.filter(pk=job.id).update(progress=10, result={'stage': 'canonical_frames'}, updated_at=timezone.now())
     try:
-        _run([node, str(script), str(request_path)], cancelled=stop, cwd=str(frontend), timeout=3600)
+        capture_frames(_run, node, script, request_path, report_frames(job.id, folder, stop))
         # Decode every frame and audio packet, rather than trusting the container header.
         _run([ffmpeg_path(), '-v', 'error', '-xerror', '-i', str(temporary), '-f', 'null', '-'], cancelled=stop, timeout=600)
         metadata = inspect_export(temporary, duration)

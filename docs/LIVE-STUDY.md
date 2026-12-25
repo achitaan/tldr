@@ -51,7 +51,7 @@ The installer requires the supplied ECE224 PDF and derivative webpage. It identi
 
 **Evidence review:** the Script editor connects claims to exact source blocks/equations, records assumptions and prerequisites, and runs typed numerical and equation-identity checks. A separate human decision must approve the current snapshot before any new compilation. Unsaved changes, stale sources, failed assertions or contradictions block publication. See [EVIDENCE-REVIEW.md](EVIDENCE-REVIEW.md) for the workflow, versioned prompts and limits. Review-package downloads are local only; no additional Gemini review call has been enabled.
 
-**Export:** use Export video and keep the worker running. Activity offers a download when complete. Build the frontend first. Headless Chrome captures fixed 1/30-second evaluator states with external resources blocked, then FFmpeg combines them with saved narration and captions. Practice waits and exploratory values are excluded.
+**Export:** use Export video and keep the worker running. Activity offers a download when complete. Build the frontend first. Headless Chrome captures fixed 1/30-second evaluator states with external resources blocked, then FFmpeg combines them with saved narration and captions. Practice waits and exploratory values are excluded. Export looks for `TLDR_CHROMIUM_PATH`, then an installed Chrome, Edge or Chromium, then Playwright's own browser. Narration uses Windows System.Speech, or `espeak-ng` on Linux.
 
 ## Artifacts
 

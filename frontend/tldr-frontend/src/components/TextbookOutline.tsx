@@ -9,6 +9,7 @@ import {
   IconX,
 } from '../icons'
 import type { Course, Source, SourcePage } from '../types'
+import { pageHeading } from '../lib/reading'
 import './textbook-outline.css'
 
 type Props = {
@@ -22,15 +23,11 @@ type Props = {
   onSelectSource: (sourceId: Source['id']) => void
   onSelectPage: (sourceId: Source['id'], pageIndex: number) => void
   onOpenStudy: () => void
+  onAddSource: () => void
   onClose?: () => void
 }
 
-const pageHeading = (page: SourcePage) => {
-  const match = page.text.match(/^\s*#{1,6}\s+([^\n#]+)/m)
-  return match?.[1].trim().replace(/[*_`]/g, '')
-}
-
-export function TextbookOutline({ courses, activeCourseId, sources, sourceId, pageId, onSelectCourse, onCreateCourse, onSelectSource, onSelectPage, onOpenStudy, onClose }: Props) {
+export function TextbookOutline({ courses, activeCourseId, sources, sourceId, pageId, onSelectCourse, onCreateCourse, onSelectSource, onSelectPage, onOpenStudy, onAddSource, onClose }: Props) {
   const [creating, setCreating] = useState(false)
   const [courseName, setCourseName] = useState('')
   const [courseExpanded, setCourseExpanded] = useState(true)
@@ -100,7 +97,7 @@ export function TextbookOutline({ courses, activeCourseId, sources, sourceId, pa
                   {sourceExpanded && entry.pages.length > 0 && <div className="outline-pages" aria-label={`${entry.title} pages`}>
                     {entry.pages.map((entryPage, pageIndex) => {
                       const currentPage = entryPage.id === pageId
-                      const heading = pageHeading(entryPage)
+                      const heading = pageHeading(entryPage.text)
                       return <button ref={currentPage ? currentPageRef : undefined} type="button" className={currentPage ? 'current' : undefined} aria-current={currentPage ? 'page' : undefined} onClick={() => onSelectPage(entry.id, pageIndex)} key={entryPage.id}>
                         <span>{entryPage.number}</span>
                         <span>{heading || `Page ${entryPage.number}`}</span>
@@ -109,6 +106,7 @@ export function TextbookOutline({ courses, activeCourseId, sources, sourceId, pa
                   </div>}
                 </div>
               })}
+              <button className="outline-add" type="button" onClick={onAddSource}><IconPlus size={14} aria-hidden="true" /> Add source</button>
             </div>}
           </div>
         })}

@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ShortScriptFields } from './ShortScriptFields'
+import { uncheckedCount } from './scriptReview'
 import type { Job } from '../types'
+import { shortJobNote } from './jobNote'
 import type { LiveDefinition } from '../study/types'
 import { ShortComposition } from './ShortComposition'
 import { YouTubePublisher } from './YouTubePublisher'
@@ -15,6 +18,7 @@ type Props = {
   onContextConsumed?: () => void
   onOpenBinding: (binding: ShortBinding) => void
   onVisibleRevision?: (revision?: ShortRevision) => void
+  jobs: Job[]
   onJobCreated: (job: Job) => void
   onNotice: (text: string) => void
   onDirtyChange?: (dirty: boolean) => void
@@ -23,7 +27,7 @@ type Props = {
 
 const emptySession: ShortSession = { short_revision_id: null, time_seconds: 0, watched_revision_ids: [] }
 
-export function ShortsWorkspace({ courseId, active, context, onContextConsumed, onOpenBinding, onVisibleRevision, onJobCreated, onNotice, onDirtyChange, refreshKey }: Props) {
+export function ShortsWorkspace({ courseId, active, jobs, context, onContextConsumed, onOpenBinding, onVisibleRevision, onJobCreated, onNotice, onDirtyChange, refreshKey }: Props) {
   const [series, setSeries] = useState<ShortSeries[]>([])
   const [boundContext, setBoundContext] = useState<MakeShortsContext>()
   const [feedIndex, setFeedIndex] = useState(0)
@@ -244,7 +248,7 @@ export function ShortsWorkspace({ courseId, active, context, onContextConsumed, 
   const compile = async () => {
     if (!selectedShort || !isExactApprovedVersion(selectedShort)) { onNotice('Approve this exact saved version before compiling it.'); return }
     setBusy('compile')
-    try { const { job } = await shortsApi.compileShort(selectedShort.id); onJobCreated(job); onNotice('Short compilation was added to Activity.') }
+    try { const { job } = await shortsApi.compileShort(selectedShort.id); onJobCreated(job); onNotice('Building this Short. You can follow it in Activity.') }
     catch (nextError) { onNotice(nextError instanceof Error ? nextError.message : 'Compilation could not start.') }
     finally { setBusy(undefined) }
   }
@@ -273,7 +277,7 @@ export function ShortsWorkspace({ courseId, active, context, onContextConsumed, 
     try {
       const result = await shortsApi.proposeSeries(courseId, { content_revision_ids: contentRevisionIds, ...(lessonRevisionId ? { parent_revision_id: lessonRevisionId } : {}), goal: goal.trim() })
       onJobCreated(result.job)
-      onNotice('Bounded short topics were queued. Activity will show the pending review set when ready.')
+      onNotice('Planning your Shorts. The topics appear below when they are ready to review.')
     } catch (nextError) { onNotice(nextError instanceof Error ? nextError.message : 'Short topic proposals could not start.') }
     finally { setBusy(undefined) }
   }
@@ -292,6 +296,10 @@ export function ShortsWorkspace({ courseId, active, context, onContextConsumed, 
     } catch (nextError) { onNotice(nextError instanceof Error ? nextError.message : 'The short series could not be created.') }
     finally { setBusy(undefined) }
   }
+
+  const unchecked = uncheckedCount(editorSource)
+  const planJob = shortJobNote(jobs, (job) => job.kind === 'short_propose')
+  const partJob = selectedShort && shortJobNote(jobs, (job) => job.short_id === selectedShort.id || (job.short_revision_id != null && job.short_revision_id === selectedShort.latest_revision?.id))
 
   const openYoutube = (revision: ShortRevision) => {
     audioRef.current?.pause()
@@ -319,16 +327,16 @@ export function ShortsWorkspace({ courseId, active, context, onContextConsumed, 
     }} />
 
     <section className="shorts-studio" hidden={!studioOpen} aria-label="Shorts authoring studio">
-      <header><div><span className="study-eyebrow">Secondary authoring workspace</span><h2>Series editor</h2><p>Pending topics and editable JSON stay out of the study feed until the exact version is approved and compiled.</p></div><button className="study-button" type="button" onClick={() => void load()}>Refresh</button></header>
-      <div className="shorts-proposal"><label>Series title<input value={seriesTitle} onChange={(event) => setSeriesTitle(event.target.value)} /></label><label>Bounded topic goal<textarea rows={3} value={goal} onChange={(event) => setGoal(event.target.value)} /></label><div className="study-actions"><button className="study-button primary" type="button" disabled={Boolean(busy) || !goal.trim()} onClick={() => void propose()}>{busy === 'propose' ? 'Queuing…' : 'Propose topics'}</button><span>{boundContext ? `Bound to ${boundContext.label}` : 'Choose Make Shorts from accepted Notes or a saved Lesson.'}</span></div></div>
+      <header><div><h2>Shorts studio</h2><p>Plan topics from your notes, check each script, then approve and build it. Finished Shorts appear in the feed.</p></div><button className="study-button" type="button" onClick={() => void load()}>Refresh</button></header>
+      <div className="shorts-proposal"><label>Series title<input value={seriesTitle} onChange={(event) => setSeriesTitle(event.target.value)} /></label><label>What should these Shorts cover?<textarea rows={3} value={goal} onChange={(event) => setGoal(event.target.value)} /></label><div className="study-actions"><button className="study-button primary" type="button" disabled={Boolean(busy) || !goal.trim()} onClick={() => void propose()}>{busy === 'propose' ? 'Queuing…' : 'Plan topics'}</button><span>{boundContext ? `From ${boundContext.label}` : 'Choose Make Shorts from accepted Notes or a saved Lesson.'}</span></div>{planJob && <p className={planJob.failed ? 'field-error' : 'form-hint'} role={planJob.failed ? 'alert' : 'status'}>{planJob.text}</p>}</div>
       <div className="shorts-editor-grid">
-        <aside className="shorts-series-list"><h3>Pending and published parts</h3>{series.length ? series.map((entry) => <section key={entry.id}><strong>{entry.title}</strong>{[...entry.shorts].sort((a, b) => a.order - b.order).map((short) => <button type="button" key={short.id} className={short.id === selectedShortId ? 'active' : ''} onClick={() => { if (!dirty || window.confirm('Discard the unsaved short definition?')) setSelectedShortId(short.id) }}><span>{short.order}. {short.title}</span><small>{isCurrentCompiledRevision(short) ? 'published' : isExactApprovedVersion(short) ? 'approved · compile next' : short.review.decision === 'reject' ? 'changes requested' : 'pending review'} · v{short.version}</small></button>)}</section>) : <p>No series yet.</p>}</aside>
+        <aside className="shorts-series-list"><h3>Parts</h3>{series.length ? series.map((entry) => <section key={entry.id}><strong>{entry.title}</strong>{[...entry.shorts].sort((a, b) => a.order - b.order).map((short) => <button type="button" key={short.id} className={short.id === selectedShortId ? 'active' : ''} onClick={() => { if (!dirty || window.confirm('Discard the unsaved short definition?')) setSelectedShortId(short.id) }}><span>{short.order}. {short.title}</span><small>{isCurrentCompiledRevision(short) ? 'published' : isExactApprovedVersion(short) ? 'approved, ready to build' : short.review.decision === 'reject' ? 'changes requested' : 'pending review'} · v{short.version}</small></button>)}</section>) : <p>No series yet.</p>}</aside>
         <main className="shorts-definition-editor">{selectedShort ? <>
-          <div className="shorts-version"><div><strong>{selectedShort.title}</strong><span>Version {selectedShort.version} · {selectedShort.review.reviewed_version === selectedShort.version ? selectedShort.review.decision || 'pending' : 'unreviewed changes'}</span></div><div className="study-actions"><button className="study-button" type="button" disabled={Boolean(busy) || !dirty} onClick={() => void saveDefinition()}>{busy === 'save' ? 'Saving…' : 'Save version'}</button><button className="study-button" type="button" disabled={Boolean(busy)} onClick={() => void shuffle()}>{busy === 'shuffle' ? 'Shuffling…' : 'Shuffle background'}</button></div></div>
-          <label>Definition JSON<textarea value={editorSource} onChange={(event) => { setEditorSource(event.target.value); setEditorError(undefined) }} spellCheck={false} /></label>{editorError && <p className="field-error" role="alert">{editorError}</p>}
-          <div className="shorts-review"><label>Review note<textarea rows={2} value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} /></label><div className="study-actions"><button className="study-button" type="button" disabled={Boolean(busy) || dirty || !reviewNote.trim()} onClick={() => void review('reject')}>Request changes</button><button className="study-button primary" type="button" disabled={Boolean(busy) || dirty || !reviewNote.trim()} onClick={() => void review('approve')}>Approve exact v{selectedShort.version}</button><button className="study-button" type="button" disabled={Boolean(busy) || !isExactApprovedVersion(selectedShort)} onClick={() => void compile()}>{busy === 'compile' ? 'Queuing…' : 'Compile'}</button><button className="study-button" type="button" disabled={Boolean(busy) || !isCurrentCompiledRevision(selectedShort)} onClick={() => void exportVideo()}>{busy === 'export' ? 'Queuing…' : 'Prepare download'}</button><button className="study-button primary" type="button" disabled={Boolean(busy) || !isCurrentCompiledRevision(selectedShort)} onClick={() => selectedShort.latest_revision && openYoutube(selectedShort.latest_revision)}>Upload to YouTube</button></div></div>
-
-        </> : <><p>Select a pending part to review it, or paste a valid definition below to create a one-part series.</p><label>Definition JSON<textarea value={editorSource} onChange={(event) => setEditorSource(event.target.value)} spellCheck={false} /></label><button className="study-button" type="button" disabled={!editorSource.trim() || Boolean(busy)} onClick={() => void createManual()}>Create one-part draft</button></>}</main>
+          <div className="shorts-version"><div><strong>{selectedShort.title}</strong><span>Version {selectedShort.version} · {selectedShort.review.reviewed_version === selectedShort.version ? ({ approve: 'approved', reject: 'changes requested' }[selectedShort.review.decision as string] ?? 'pending') : 'unreviewed changes'}</span></div><div className="study-actions"><button className="study-button" type="button" disabled={Boolean(busy) || !dirty} onClick={() => void saveDefinition()}>{busy === 'save' ? 'Saving…' : 'Save version'}</button><button className="study-button" type="button" disabled={Boolean(busy)} onClick={() => void shuffle()}>{busy === 'shuffle' ? 'Shuffling…' : 'Shuffle background'}</button></div></div>
+          <ShortScriptFields source={editorSource} onChange={(source) => { setEditorSource(source); setEditorError(undefined) }} />
+          <details className="short-advanced"><summary>Full definition (JSON)</summary><textarea aria-label="Definition JSON" value={editorSource} onChange={(event) => { setEditorSource(event.target.value); setEditorError(undefined) }} spellCheck={false} /></details>{editorError && <p className="field-error" role="alert">{editorError}</p>}
+          <div className="shorts-review"><p className="form-hint" role="status">{unchecked > 0 ? `${unchecked} item${unchecked === 1 ? '' : 's'} left to check before you can approve.` : dirty ? 'Save this version, then approve it.' : ''}</p><label>Review note<textarea rows={2} value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} /></label><div className="study-actions"><button className="study-button" type="button" disabled={Boolean(busy) || dirty || !reviewNote.trim()} onClick={() => void review('reject')}>Request changes</button><button className="study-button primary" type="button" disabled={Boolean(busy) || dirty || !reviewNote.trim() || unchecked > 0} onClick={() => void review('approve')}>Approve v{selectedShort.version}</button><button className="study-button" type="button" disabled={Boolean(busy) || !isExactApprovedVersion(selectedShort)} onClick={() => void compile()}>{busy === 'compile' ? 'Queuing…' : 'Build'}</button><button className="study-button" type="button" disabled={Boolean(busy) || !isCurrentCompiledRevision(selectedShort)} onClick={() => void exportVideo()}>{busy === 'export' ? 'Queuing…' : 'Prepare download'}</button><button className="study-button primary" type="button" disabled={Boolean(busy) || !isCurrentCompiledRevision(selectedShort)} onClick={() => selectedShort.latest_revision && openYoutube(selectedShort.latest_revision)}>Upload to YouTube</button></div>{partJob && <p className={partJob.failed ? 'field-error' : 'form-hint'} role={partJob.failed ? 'alert' : 'status'}>{partJob.text}</p>}</div>
+        </> : <><p>Choose a part to read its script, change it and approve it.</p><details className="short-advanced"><summary>Create a part from JSON</summary><textarea aria-label="Definition JSON" value={editorSource} onChange={(event) => setEditorSource(event.target.value)} spellCheck={false} /><button className="study-button" type="button" disabled={!editorSource.trim() || Boolean(busy)} onClick={() => void createManual()}>Create part</button></details></>}</main>
       </div>
     </section>
   </section>

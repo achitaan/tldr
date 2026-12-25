@@ -21,11 +21,12 @@ type Props = {
   pageIds?: number[]
   scopeLabel?: string
   onOpenOriginal?: () => void
+  onAddSource?: () => void
   /** Static portfolio demo: show the bundled original pages and never call the API. */
   demo?: boolean
 }
 
-export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onRevisionChange, onDirtyChange, onMakeShorts, focusRevisionId, pageIds, scopeLabel, onOpenOriginal, demo = false }: Props) {
+export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onRevisionChange, onDirtyChange, onMakeShorts, focusRevisionId, pageIds, scopeLabel, onOpenOriginal, onAddSource, demo = false }: Props) {
   const headingId = useId()
   const [revisions, setRevisions] = useState<ContentRevision[]>([])
   const [revisionId, setRevisionId] = useState<number>()
@@ -130,9 +131,12 @@ export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onR
     const requestSourceId = source.id
     const requestViewKey = currentViewKey.current
     const requestDocument = document
+    // Accepting the revision accepts its pending blocks. Blocks with a flagged problem still need their own decision.
+    const reviewed = accept ? { ...document, blocks: document.blocks.map((block) => block.review === 'pending' && !block.issues.length ? { ...block, review: 'accepted' as const } : block) } : document
+    const flagged = reviewed.blocks.filter((block) => block.review !== 'accepted' || block.issues.length).length
     setBusy(accept ? 'accept' : 'save')
     try {
-      const created = await studyApi.saveContentRevision(source.id, { base_revision_id: revision?.id ?? null, document, accept })
+      const created = await studyApi.saveContentRevision(source.id, { base_revision_id: latestRevisionId(revisions), document: reviewed, accept })
       const sameSource = currentSourceId.current === requestSourceId
       const sameView = sameSource && currentViewKey.current === requestViewKey && currentDocument.current === requestDocument
       if (sameSource) setRevisions((items) => [created, ...items])
@@ -143,7 +147,7 @@ export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onR
         setEditing(false)
       }
       onNotice(sameView
-        ? accept ? `Revision ${created.number} accepted for grounded search.` : `Correction saved as revision ${created.number}.`
+        ? accept ? `Notes accepted. The tutor can now use them.${flagged ? ` ${flagged} flagged block${flagged === 1 ? ' is' : 's are'} left out until you review ${flagged === 1 ? 'it' : 'them'}.` : ''}` : `Correction saved as revision ${created.number}.`
         : `Revision ${created.number} was saved, but the notes view changed before the response returned.`)
     } catch (nextError) {
       onNotice(nextError instanceof Error ? nextError.message : 'The content revision could not be saved.')
@@ -163,7 +167,7 @@ export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onR
         setDocument(structuredClone(result.document))
         setIsProposal(true)
         setEditing(true)
-        onNotice(result.warnings.length ? `Extraction proposal loaded for review. ${result.warnings.join(' ')}` : 'Extraction proposal loaded. Review it, then save a correction or accept it as a new revision.')
+        onNotice(result.warnings.length ? `Notes are ready to review. ${result.warnings.join(' ')}` : 'Notes are ready to review. Correct anything that looks wrong, then accept them.')
       } else {
         onNotice('Extraction finished, but the notes view changed before the response returned.')
       }
@@ -174,17 +178,18 @@ export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onR
     }
   }
 
-  if (!source) return <EmptyNotes title="Choose a source" detail="Select a course source to read or correct its structured notes." />
+  if (!source) return <section className="notes-empty"><h2>Add your first source</h2><p>Upload lecture slides, a chapter, an image or your own notes. The tutor, lessons and Shorts all work from what you add.</p>{onAddSource && <button className="study-button primary" type="button" onClick={onAddSource}>Add source</button>}</section>
+  if (!source.pages?.length && source.status) return <section className="notes-empty" role="status"><h2>{source.status === 'error' ? `${source.title} could not be read` : `Reading ${source.title}`}</h2><p>{source.status === 'error' ? source.error || 'Check the file, then add it again.' : 'Its pages appear here when this finishes.'}</p>{source.status === 'error' && <><p>You can retry it from Activity, or add it again as a file.</p>{onAddSource && <button className="study-button primary" type="button" onClick={onAddSource}>Add source</button>}</>}</section>
   if (selectionPending) return <section className="study-loading" aria-busy="true"><span /><span /><span /><p>Loading notes for {scopeLabel?.toLowerCase() || 'this scope'}…</p></section>
   if (error) return <EmptyNotes title="Notes could not be loaded" detail={error} />
   if (!document) return (
     <section className="notes-empty">
-      <span className="study-eyebrow">{scopeLabel ? `${scopeLabel} · ` : ''}Original source fallback</span><h2>{source.title}</h2>
-      <p>{revisions.some((item) => item.accepted) ? 'No accepted structured notes cover this scope. The original source is shown instead.' : pendingCount ? `${pendingCount} structured revision${pendingCount === 1 ? ' is' : 's are'} pending review. Notes continue to show the original source until a revision is accepted.` : demo ? 'This static demo shows the original sample pages. Structured Notes are created in the local app.' : 'This source has no accepted structured notes yet.'}</p>
+      <span className="study-eyebrow">{scopeLabel ? `${scopeLabel} · ` : ''}Original pages</span><h2>{source.title}</h2>
+      <p>{revisions.some((item) => item.accepted) ? 'No accepted structured notes cover this scope. The original source is shown instead.' : pendingCount ? `${pendingCount} structured revision${pendingCount === 1 ? ' is' : 's are'} pending review. Notes continue to show the original source until a revision is accepted.` : demo ? 'This static demo shows the original sample pages. Structured Notes are created in the local app.' : 'These are the original pages. Make notes to get clean, editable text that the tutor and Shorts can use.'}</p>
       <OriginalAction source={source} onOpenOriginal={onOpenOriginal} />
       <OriginalFallback pages={scopedPages} />
       {pendingCount > 0 && <label className="pending-revision-select">Review pending revision<select defaultValue="" onChange={(event) => { if (event.target.value) selectRevision(Number(event.target.value)) }}><option value="">Choose a revision</option>{[...revisions].filter((item) => !item.accepted).sort((a, b) => b.number - a.number).map((item) => <option key={item.id} value={item.id}>v{item.number} · pending</option>)}</select></label>}
-      {!demo && <button className="study-button primary" type="button" disabled={Boolean(busy)} onClick={() => void extract()}>{busy === 'extract' ? 'Starting…' : pendingCount ? 'Extract another proposal' : 'Extract a proposal'}</button>}
+      {!demo && <button className="study-button primary" type="button" disabled={Boolean(busy)} onClick={() => void extract()}>{busy === 'extract' ? 'Making notes…' : pendingCount ? 'Make new notes' : 'Make notes'}</button>}
     </section>
   )
 
@@ -204,8 +209,9 @@ export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onR
           <div className="notes-title-editor">
             {editing ? <label>Document title<input value={document.title} onChange={(event) => setDocument({ ...document, title: event.target.value })} /></label> : null}
           </div>
-          {visibleBlocks.map(({ block, index }) => (
+          {visibleBlocks.map(({ block, index }, position) => (
             <NoteBlock
+              startsPage={position === 0 || String(visibleBlocks[position - 1].block.page_id) !== String(block.page_id)}
               key={`${isProposal ? 'proposal' : revision?.id ?? 'unsaved'}-${block.id}`}
               block={block}
               editing={editing}
@@ -222,7 +228,7 @@ export function NotesWorkspace({ source, liveRevision, onNotice, onNavigate, onR
         </main>
         {compare && <OriginalColumn source={source} document={{ ...document, blocks: visibleBlocks.map(({ block }) => block) }} pages={scopedPages} />}
       </div>
-      {editing && <footer className="notes-savebar"><p>Corrections create an immutable child revision. Acceptance also updates the separate grounded-search projection.</p><div className="study-actions"><button className="study-button" type="button" disabled={Boolean(busy)} onClick={() => void createRevision(false)}>{busy === 'save' ? 'Saving…' : 'Save correction'}</button><button className="study-button primary" type="button" disabled={Boolean(busy)} onClick={() => void createRevision(true)}>{busy === 'accept' ? 'Accepting…' : 'Save and accept'}</button></div></footer>}
+      {editing && <footer className="notes-savebar"><p>Accept the notes to let the tutor use them. Earlier versions are kept.</p><div className="study-actions"><button className="study-button" type="button" disabled={Boolean(busy)} onClick={() => void createRevision(false)}>{busy === 'save' ? 'Saving…' : 'Save as draft'}</button><button className="study-button primary" type="button" disabled={Boolean(busy)} onClick={() => void createRevision(true)}>{busy === 'accept' ? 'Accepting…' : 'Save and accept'}</button></div></footer>}
       {popoutBlock && liveRevision && revision && !isProposal && <BoundVisual revision={revision} blockId={popoutBlock} liveRevision={liveRevision} popout onClose={() => setPopoutBlock(undefined)} />}
     </section>
   )
@@ -232,10 +238,11 @@ function EmptyNotes({ title, detail }: { title: string; detail: string }) {
   return <section className="notes-empty"><span className="study-eyebrow">Structured notes</span><h2>{title}</h2><p>{detail}</p></section>
 }
 
-function NoteBlock({ block, editing, revision, liveRevision, page, onChange, onPopout, onNavigate }: { block: ContentBlock; editing: boolean; revision?: ContentRevision; liveRevision?: LiveRevision; page?: SourcePageSummary; onChange: (block: ContentBlock) => void; onPopout: () => void; onNavigate?: (binding: { revisionId: number; segmentId: string }) => void }) {
+function NoteBlock({ block, startsPage, editing, revision, liveRevision, page, onChange, onPopout, onNavigate }: { block: ContentBlock; startsPage: boolean; editing: boolean; revision?: ContentRevision; liveRevision?: LiveRevision; page?: SourcePageSummary; onChange: (block: ContentBlock) => void; onPopout: () => void; onNavigate?: (binding: { revisionId: number; segmentId: string }) => void }) {
   return (
     <article className={`note-block ${block.review}`} id={`note-${block.id}`}>
-      <div className="note-block-meta"><span>{block.kind} · page {page?.number ?? String(block.page_id)} · {block.provenance}</span><span className={`review-state ${block.review}`}>{block.review}</span></div>
+      {startsPage && <p className="note-page">Page {page?.number ?? String(block.page_id)}</p>}
+      {(editing || block.review !== 'accepted' || block.issues.length > 0) && <div className="note-block-meta"><span>{block.kind} · page {page?.number ?? String(block.page_id)} · {block.provenance}</span><span className={`review-state ${block.review}`}>{block.review}</span></div>}
       {block.issues.length > 0 && <ul className="note-issues">{block.issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>}
       {editing ? <BlockEditor block={block} onChange={onChange} /> : <BlockContent block={block} />}
       {!editing && page?.image_url && (block.kind === 'figure' || block.bbox) && <SourceVisual block={block} page={page} />}
@@ -277,15 +284,25 @@ function BlockEditor({ block, onChange }: { block: ContentBlock; onChange: (bloc
     catch (error) { setBodyError(error instanceof Error ? error.message : 'This structured value is invalid.') }
   }
   return <div className="note-block-editor">
-    <label>{block.kind === 'paragraph' ? 'Paragraph text and inline equations (JSON)' : 'Structured value'}<textarea value={body} onChange={(event) => setBody(event.target.value)} onBlur={commitBody} aria-invalid={Boolean(bodyError)} aria-describedby={bodyError ? `block-error-${block.id}` : undefined} /></label>
+    <label>{block.kind === 'paragraph' ? block.inline_math?.length ? 'Paragraph text and inline equations (JSON)' : 'Paragraph' : editorLabels[block.kind]}<textarea rows={Math.min(14, Math.max(block.kind === 'heading' ? 1 : 2, body.split('\n').reduce((total, line) => total + Math.ceil((line.length + 1) / 85), 0)))} value={body} onChange={(event) => setBody(event.target.value)} onBlur={commitBody} aria-invalid={Boolean(bodyError)} aria-describedby={bodyError ? `block-error-${block.id}` : undefined} /></label>
     {bodyError && <p className="field-error" id={`block-error-${block.id}`} role="alert">{bodyError}</p>}
+    <details className="note-review-details" open={block.issues.length > 0 || block.review === 'uncertain'}><summary>Source text and review</summary>
     <label>Original extraction<textarea value={block.raw} onChange={(event) => onChange({ ...block, raw: event.target.value })} /></label>
     <div className="note-review-controls"><label>Review<select value={block.review} onChange={(event) => onChange({ ...block, review: event.target.value as ContentBlock['review'] })}><option value="pending">Pending</option><option value="accepted">Accepted</option><option value="uncertain">Uncertain</option></select></label><label>Issues, one per line<textarea value={block.issues.join('\n')} onChange={(event) => onChange({ ...block, issues: event.target.value.split('\n').map((line) => line.trim()).filter(Boolean) })} /></label></div>
+    </details>
   </div>
 }
 
+const editorLabels: Record<Exclude<ContentBlock['kind'], 'paragraph'>, string> = {
+  heading: 'Heading', equation: 'Equation (LaTeX)', list: 'List items, one per line', figure: 'Caption', table: 'Table (JSON)', derivation: 'Steps (JSON)',
+}
+
+/** The server accepts only children of the newest revision, whichever one is being read. */
+const latestRevisionId = (revisions: ContentRevision[]) => revisions.reduce<ContentRevision | undefined>((latest, item) => !latest || item.number > latest.number ? item : latest, undefined)?.id ?? null
+
 function blockBody(block: ContentBlock): string {
   if (block.kind === 'heading') return block.text
+  if (block.kind === 'paragraph' && !block.inline_math?.length) return block.text
   if (block.kind === 'paragraph') return JSON.stringify({ text: block.text, inline_math: block.inline_math ?? [] }, null, 2)
   if (block.kind === 'equation') return block.latex
   if (block.kind === 'list') return block.items.join('\n')
@@ -296,6 +313,7 @@ function blockBody(block: ContentBlock): string {
 
 function withBlockBody(block: ContentBlock, body: string): ContentBlock {
   if (block.kind === 'heading') return { ...block, text: body }
+  if (block.kind === 'paragraph' && !block.inline_math?.length) return { ...block, text: body }
   if (block.kind === 'paragraph') {
     const value = JSON.parse(body) as { text?: unknown; inline_math?: unknown }
     if (typeof value.text !== 'string' || !Array.isArray(value.inline_math) || !value.inline_math.every((entry) => entry && typeof entry === 'object' && typeof (entry as Record<string, unknown>).id === 'string' && typeof (entry as Record<string, unknown>).latex === 'string')) throw new Error('Use JSON with text and an inline_math array of id and latex strings.')

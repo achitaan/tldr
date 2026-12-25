@@ -65,6 +65,55 @@ class ShortsTests(TestCase):
         self.assertEqual(delayed.status_code, 200)
         self.assertEqual(delayed.json()['watched_revision_ids'], [revision.pk])
 
+    def test_plans_leave_out_blocks_that_approval_would_refuse(self):
+        from .shorts import propose_job
+        document = copy.deepcopy(self.content.document)
+        good = document['blocks'][0]
+        flagged = {**copy.deepcopy(good), 'id': 'flagged', 'issues': ['Compare every symbol with the source.']}
+        job = Job.objects.create(course=self.course, kind='short_propose', status='running',
+                                 payload={'goal': 'Explain it', 'content_revision_ids': [self.content.pk]})
+
+        def store(*blocks):
+            type(self.content).objects.filter(pk=self.content.pk).update(document={**document, 'blocks': list(blocks)})
+        prompts = []
+
+        def capture(prompt, **_):
+            prompts.append(prompt)
+            raise ValueError('stop')
+        with patch('study.provider.generate_json', side_effect=capture), \
+                patch('study.content.verify_source_provenance', return_value=[]):
+            store(good, flagged)
+            with self.assertRaisesRegex(ValueError, 'stop'):
+                propose_job(job)
+            sent = json.loads(prompts[0])['accepted_content'][0]['document']['blocks']
+            self.assertEqual([block['id'] for block in sent], [good['id']])
+            store(flagged)
+            with self.assertRaisesRegex(ValueError, 'no accepted blocks'):
+                propose_job(job)
+        self.assertEqual(len(prompts), 1)
+
+    def test_a_short_without_footage_gets_a_generated_background(self):
+        from .shorts import ensure_background, pick_background
+        BackgroundAsset.objects.all().delete()
+        self.short.refresh_from_db()
+        self.assertIsNone(self.short.background)
+        self.approve()
+        response = self.client.post(f'/api/shorts/{self.short.pk}/compile/', content_type='application/json')
+        self.assertEqual(response.status_code, 202, response.content)
+        ensure_background(self.short, lambda: False)
+        self.short.refresh_from_db()
+        chosen = self.short.background
+        self.assertGreaterEqual(background_data(chosen, 60)['duration_seconds'], 5)
+        self.assertEqual(chosen.creator, 'TLDR generated background')
+        shuffled, _ = shuffle_short(self.short)
+        self.assertNotEqual(shuffled.background_id, chosen.pk)
+        # Registered footage wins as soon as there is some.
+        footage = BackgroundAsset.objects.create(
+            course=self.course, title='Clip', creator='Someone', source_url='https://example.invalid/a',
+            license_name='CC BY', license_url='https://example.invalid/b', file='clip.mp4', sha256='0' * 64,
+            width=1280, height=720, duration_seconds=30)
+        self.assertEqual(pick_background(self.course.pk), footage)
+
     def approve(self):
         response = self.client.post(f'/api/shorts/{self.short.pk}/review/', {
             'version': self.short.version, 'decision': 'approve',

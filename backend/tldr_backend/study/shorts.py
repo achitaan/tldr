@@ -82,6 +82,61 @@ def register_background_file(course, source_path, *, title, creator, source_url,
     return record
 
 
+GENERATED_CREATOR = 'TLDR generated background'
+GENERATED_SOURCE = 'https://github.com/achitaan/tldr'
+# Two muted colours per pattern, as RGB pairs blended by slow sine waves.
+GENERATED_PATTERNS = (
+    ('Drifting blue and teal', (24, 38, 74), (38, 128, 134)),
+    ('Drifting plum and amber', (58, 28, 66), (190, 112, 62)),
+    ('Drifting green and slate', (26, 40, 48), (92, 140, 96)),
+)
+GENERATED_SECONDS = 12
+
+
+def generate_background_files(folder, cancelled):
+    """Render quiet patterns that loop without a visible seam and need no download."""
+    from .rendering.renderer import _run, ffmpeg_path
+    # Every wave completes a whole number of cycles, so the last frame meets the first.
+    turn = f'2*PI*T/{GENERATED_SECONDS}'
+    blend = f'(0.5+0.25*sin(X/16+{turn})+0.25*sin(Y/10-X/36+2*{turn}))'
+    for index, (title, low, high) in enumerate(GENERATED_PATTERNS):
+        channels = ':'.join(
+            f"{name}='{start}+({end}-{start})*{blend}'" for name, start, end in zip('rgb', low, high))
+        path = Path(folder) / f'generated-{index}.mp4'
+        _run([ffmpeg_path(), '-y', '-v', 'error', '-f', 'lavfi',
+              '-i', f'color=black:s=96x54:r=30:d={GENERATED_SECONDS}',
+              '-vf', f'format=gbrp,geq={channels},scale=1280:720:flags=bicubic,format=yuv420p',
+              '-an', '-c:v', 'libx264', '-preset', 'fast', '-crf', '22',
+              '-movflags', '+faststart', str(path)], cancelled=cancelled, timeout=300)
+        yield title, path
+
+
+def pick_background(course_id):
+    """Prefer footage someone registered over the generated patterns."""
+    enabled = BackgroundAsset.objects.filter(course_id=course_id, enabled=True).order_by('?')
+    return enabled.exclude(creator=GENERATED_CREATOR).first() or enabled.first()
+
+
+def ensure_background(short, cancelled):
+    """Give a Short without footage a background, generating patterns only when the course has none."""
+    if short.background_id:
+        return
+    selected = pick_background(short.series.course_id)
+    if selected is None:
+        with tempfile.TemporaryDirectory(prefix='short-background-') as folder:
+            for title, path in generate_background_files(folder, cancelled):
+                register_background_file(
+                    short.series.course, path, title=title, creator=GENERATED_CREATOR,
+                    source_url=GENERATED_SOURCE, license_name='Generated locally, no third-party footage',
+                    license_url=GENERATED_SOURCE,
+                )
+        selected = pick_background(short.series.course_id)
+    if ShortDraft.objects.filter(pk=short.pk, background=None).update(background=selected):
+        short.background = selected
+    else:
+        short.refresh_from_db(fields=['background'])
+
+
 def validate_content_selection(course_id, values):
     from .content import current_source_digest, verify_source_provenance
     from .content_models import ContentRevision
@@ -319,6 +374,7 @@ def compile_job(job):
     if job.payload.get('version') != short.version:
         raise ValueError('The Short draft changed after compilation was queued.')
     definition, review = approved_identity(short)
+    ensure_background(short, lambda: cancelled(job.pk))
     if short.background and short.background.course_id != short.series.course_id:
         raise ValueError('Selected background footage does not belong to this course.')
     voice = speech_settings()
@@ -459,7 +515,7 @@ def choose_background(course_id, duration=0, exclude_id=None):
         except ValueError:
             continue
         return asset
-    raise ValueError('No other registered local background can cover this Short.')
+    raise ValueError('This course has no other background to switch to.')
 
 
 def shuffle(short):
@@ -497,6 +553,10 @@ def propose_job(job):
     for record in records:
         blocks = []
         for block in record.document.get('blocks', []):
+            # Approval refuses unreviewed or flagged blocks, so a plan built on them could never be published.
+            if block.get('review') != 'accepted' or block.get('issues'):
+                omitted.append({'content_revision_id': record.pk, 'block_id': block.get('id')})
+                continue
             size = len(json.dumps(block, ensure_ascii=False))
             if used + size <= 80000:
                 blocks.append(block)
@@ -525,7 +585,7 @@ def propose_job(job):
             'equation_ids': equation_ids,
         })
     if not reference_shapes:
-        raise ValueError('Selected content has no blocks inside the bounded proposal window.')
+        raise ValueError('These notes have no accepted blocks. Review and accept them in Notes, then plan the Shorts again.')
     first_ref = reference_shapes[0]
     template = {
         'version': 1, 'title': 'Concise topic title', 'purpose': 'short_example',
@@ -621,7 +681,7 @@ def propose_job(job):
         )
         drafts = [ShortDraft.objects.create(
             series=series, order=index, title=title, concept=concept,
-            definition=definition, background=BackgroundAsset.objects.filter(course_id=job.course_id, enabled=True).order_by('?').first(),
+            definition=definition, background=pick_background(job.course_id),
         ) for index, title, concept, definition in prepared]
     return {
         'series_id': series.pk,
@@ -660,6 +720,7 @@ def inspect_short_export(path, duration):
 def export_job(job):
     from .jobs import cancelled
     from .models import Job
+    from .live_export import capture_frames, report_frames
     from .rendering.renderer import _run, ffmpeg_path
     revision = ShortRevision.objects.select_related('short__series').get(
         pk=job.payload['short_revision_id'], short__series__course_id=job.course_id,
@@ -713,7 +774,7 @@ def export_job(job):
     stop = lambda: cancelled(job.pk)
     Job.objects.filter(pk=job.pk).update(progress=10, result={'stage': 'portrait_frames'}, updated_at=timezone.now())
     try:
-        _run([node, str(script), str(request_path)], cancelled=stop, cwd=str(frontend), timeout=3600)
+        capture_frames(_run, node, script, request_path, report_frames(job.pk, folder, stop))
         _run([ffmpeg_path(), '-v', 'error', '-xerror', '-i', str(temporary), '-f', 'null', '-'], cancelled=stop, timeout=600)
         metadata = inspect_short_export(temporary, revision.manifest['duration_seconds'])
         if stop():
@@ -793,5 +854,8 @@ def resolve_short_export(revision_id):
     if digest != exported['sha256']:
         raise ValueError('The completed Short export failed its integrity check.')
     asset = BackgroundAsset.objects.get(pk=revision.manifest['background']['asset_id'], course_id=revision.short.series.course_id)
-    attribution = f'Gameplay: {asset.creator}. {asset.license_name}: {asset.license_url} Original: {asset.source_url} Excerpted, muted and cropped.'
+    if asset.creator == GENERATED_CREATOR:
+        attribution = 'Background: animated pattern generated by TLDR.'
+    else:
+        attribution = f'Gameplay: {asset.creator}. {asset.license_name}: {asset.license_url} Original: {asset.source_url} Excerpted, muted and cropped.'
     return {'path': path, 'sha256': digest, 'title': revision.title, 'course_id': revision.short.series.course_id, 'attribution': attribution}
