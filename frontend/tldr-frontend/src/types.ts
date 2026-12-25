@@ -297,6 +297,10 @@ export type Job = {
   result?: Record<string, unknown>
   created_at?: string
   updated_at?: string
+  source_id?: Id | null
+  message_id?: Id | null
+  short_id?: Id | null
+  short_revision_id?: Id | null
 }
 
 export type StudyKind = 'flashcard' | 'quiz' | 'checklist' | 'bookmark' | 'confusion'

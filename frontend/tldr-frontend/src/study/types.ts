@@ -39,7 +39,7 @@ export type ContentRevision = {
 }
 
 export type SourcePageSummary = { id: number | string; number: number; text?: string; original_text?: string; image_url?: string; width?: number; height?: number }
-export type SourceSummary = { id: number; course: number; title: string; source_url?: string; original_url?: string; pages?: SourcePageSummary[] }
+export type SourceSummary = { id: number; course: number; title: string; source_url?: string; original_url?: string; status?: string; error?: string; pages?: SourcePageSummary[] }
 export type ContentRef = { content_revision_id: number; block_ids: string[]; equation_ids: string[] }
 export type LiveClaim = {
   id: string

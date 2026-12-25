@@ -364,11 +364,16 @@ def segment_at(manifest: dict, time_seconds: float) -> dict:
 
 
 def speech_settings() -> dict:
-    """Discover actual default voice; key changes when the Windows voice changes."""
-    from .rendering.renderer import CONFIG
+    """Discover the voice narration will use; cached speech is keyed on it."""
+    from .rendering.renderer import CONFIG, speech_engine
+    engine = speech_engine()
+    if engine in ('espeak-ng', 'espeak'):
+        helper = Path(__file__).parent / 'rendering' / 'renderer.py'
+        return {'engine': engine, 'voice': f'{engine} en-us', 'rate': CONFIG['rate'],
+                'sample_rate': 16000, 'channels': 1, 'sample_width': 2, 'helper_sha256': _file_hash(helper)}
     executable = shutil.which('powershell')
-    if not executable:
-        raise ValueError('Local narration requires Windows System.Speech and PowerShell.')
+    if engine != 'System.Speech' or not executable:
+        raise ValueError('Narration needs a local voice. Install espeak-ng, or use Windows System.Speech, then try again.')
     command = 'Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; $s.Voice.Name; $s.Dispose()'
     result = subprocess.run([executable, '-NoProfile', '-NonInteractive', '-Command', command],
                             capture_output=True, text=True, timeout=30,

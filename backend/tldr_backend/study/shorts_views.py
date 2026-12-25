@@ -9,7 +9,7 @@ from .live import _closed, _integer, _number, _text, validate_definition
 from .models import Course, Job, Revision
 from .serializers import JobSerializer
 from .shorts import (
-    approved_identity, invalidate_review, revision_envelope, save_review,
+    approved_identity, invalidate_review, pick_background, revision_envelope, save_review,
     shuffle as shuffle_short, validate_content_selection,
 )
 from .shorts_models import BackgroundAsset, ShortDraft, ShortRevision, ShortSeries, ShortSession
@@ -110,7 +110,7 @@ def course_series(request, course_id):
         for index, part_title, concept, definition in prepared:
             ShortDraft.objects.create(
                 series=series, order=index, title=part_title, concept=concept,
-                definition=definition, background=course.short_backgrounds.filter(enabled=True).order_by('?').first(),
+                definition=definition, background=pick_background(course.pk),
             )
     return Response(series_envelope(series), status=201)
 
@@ -172,8 +172,6 @@ def compile_short(request, short_id):
         raise ValidationError('Compilation uses the current reviewed draft and takes no overrides.')
     short = get_object_or_404(ShortDraft.objects.select_related('series', 'background'), pk=short_id)
     checked(approved_identity, short)
-    if short.background is None:
-        raise ValidationError('Register and select local background footage before compiling this Short.')
     with transaction.atomic():
         job = Job.objects.filter(
             course=short.series.course, kind='short_compile', status__in=['queued', 'running'],

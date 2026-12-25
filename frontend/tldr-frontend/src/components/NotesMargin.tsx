@@ -5,6 +5,8 @@ import { MathText } from './MathText'
 import type { SceneReferences } from '../lib/sceneSources'
 import './notes-margin.css'
 
+const pageCount = (source: Source) => `${source.pages.length} page${source.pages.length === 1 ? '' : 's'}`
+
 export type StudySidebarTab = 'sources' | 'tutor' | 'flashcards'
 export type ReadingSelection = { sourceId: Source['id']; pageId?: SourcePage['id'] }
 
@@ -55,7 +57,7 @@ export function StudySidebar({ mode, children, tab, onTab, sources, selection, s
             <div><button className="margin-source-link" type="button" onClick={() => onCitation({ sourceId: source.id, pageId: page.id, regionId: region.id })}>{region.label || `Marked region ${index + 1}`}</button><p>From {source.title}, page {page.number}.</p>{region.text && <q><MathText text={region.text} /></q>}</div>
           </li>)}
         </ol>
-        {sources.length > 1 && <details className="margin-other-sources"><summary>Other course sources</summary>{sources.filter((entry) => entry.id !== source.id).map((entry) => <button type="button" disabled={!entry.pages.length} onClick={() => onCitation({ sourceId: entry.id, pageId: entry.pages[0].id })} key={entry.id}>{entry.title}<small>{entry.pages.length} pages</small></button>)}</details>}
+        {sources.length > 1 && <details className="margin-other-sources"><summary>Other course sources</summary>{sources.filter((entry) => entry.id !== source.id).map((entry) => <button type="button" disabled={!entry.pages.length} onClick={() => onCitation({ sourceId: entry.id, pageId: entry.pages[0].id })} key={entry.id}>{entry.title}<small>{pageCount(entry)}</small></button>)}</details>}
       </> : <p className="margin-empty">{source ? source.status === 'error' ? `${source.title}: ${source.error || 'Source ingestion failed.'}` : `Preparing ${source.title}. Page references will appear when extraction finishes.` : 'Imported sources and their page references appear here.'}</p>}
       <div className="margin-ask"><h2><IconMessageCircle size={21} aria-hidden="true" /> Ask the tutor</h2><p>{mode === 'lessons' ? 'Use “Ask about this moment” below the lesson to attach its scene and timestamp.' : 'Ask about your course or attach a source region.'}</p><button className="button primary compact" type="button" onClick={() => onTab('tutor')}>Open tutor</button></div>
     </section>
@@ -69,7 +71,7 @@ export function StudySidebar({ mode, children, tab, onTab, sources, selection, s
 
 function CourseSources({ sources, onCitation }: { sources: Source[]; onCitation: (target: CitationTarget) => void }) {
   return <div className="margin-course-sources">{sources.length ? sources.map((source) => <button type="button" key={source.id} disabled={!source.pages.length} onClick={() => onCitation({ sourceId: source.id, pageId: source.pages[0].id })}>
-    <span>{source.title}</span><small>{source.status === 'error' ? 'Extraction failed' : source.pages.length ? `${source.pages.length} pages` : 'Preparing source'}</small>
+    <span>{source.title}</span><small>{source.status === 'error' ? 'Could not be read' : source.pages.length ? pageCount(source) : 'Reading'}</small>
   </button>) : <p className="margin-empty">No sources in this course yet.</p>}</div>
 }
 

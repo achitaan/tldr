@@ -22,6 +22,7 @@ type Props = {
   onJobCreated: (job: Job) => void
   onCitation: (target: CitationTarget) => void
   onNotice: (message: string) => void
+  onRetryJob?: (job: Job) => void
   onRegionSelectionChange?: (ids: Region['id'][]) => void
 }
 
@@ -257,6 +258,9 @@ function CourseChatPanel(props: Props) {
 
   const savingOnly = !demo && generationEnabled === false
   const sending = Boolean(session?.submitting || session?.messages.some((message) => message.status === 'pending'))
+  const failedJob = (id: Message['id']) => props.jobs.find((job) => job.kind === 'chat' && String(job.message_id) === String(id) && ['failed', 'paused'].includes(job.status))
+  // The failed answer already shows its reason, so the stream error would only repeat it.
+  const sessionError = session?.error && !session.messages.some((message) => message.status === 'error' && message.content === session.error) ? session.error : undefined
   const open = (key: string) => { focusComposer.current = true; select(key) }
   const newChat = () => {
     const created = createLocalChatSession()
@@ -282,17 +286,18 @@ function CourseChatPanel(props: Props) {
         </div>
         <div className="message-list" ref={scrollRef} aria-live="polite" aria-busy={session.loading || sending}>
           {session.loading ? <div className="message-skeleton" aria-label="Loading conversation"><i /><i /><i /></div> : session.messages.length === 0 ? <div className="chat-empty"><IconMessageCircle size={30} aria-hidden="true" /><strong>Start with what you can see</strong><p>Attach a source region or lesson moment, then ask for an explanation, comparison, or worked example.</p></div> : session.messages.map((message) => <article className={`message ${message.role}`} key={message.id}>
-            <div className="message-meta"><span>{message.role === 'assistant' ? 'Tutor' : 'You'}</span>{message.curated && <small>Curated example</small>}{message.status === 'pending' && <small>{savingOnly ? 'Saved; waiting for AI availability' : 'Waiting for validated citations'}</small>}{message.status === 'error' && <small>Could not complete</small>}</div>
+            <div className="message-meta"><span>{message.role === 'assistant' ? 'Tutor' : 'You'}</span>{message.curated && <small>Curated example</small>}{message.status === 'pending' && <small>{savingOnly ? 'Saved; waiting for AI availability' : 'Looking through your sources'}</small>}{message.status === 'error' && <small>Could not complete</small>}</div>
             <p><MathText text={message.content} /></p>
             {message.citations.length > 0 && <CitationList citations={message.citations} onCitation={onCitation} />}
+            {message.role === 'assistant' && message.status === 'error' && !savingOnly && failedJob(message.id) && <button className="button compact" type="button" onClick={() => { const job = failedJob(message.id); if (job) { mutate((store) => updateChatSession(store, session.key, { error: undefined })); props.onRetryJob?.(job) } }}>Try again</button>}
               {message.role === 'assistant' && message.status === 'complete' && !message.curated && message.citations.length > 0 && <AnswerReviewStatus messageId={message.id} jobs={props.jobs} />}
           </article>)}
           {sending && <div className="assistant-working" role="status"><IconSparkles size={17} aria-hidden="true" /><span>{savingOnly ? 'Saving your question and selected context' : 'Checking the answer against your sources'}</span></div>}
-          {(session.error || session.loadError) && <div className="chat-error" role="alert"><p>{session.error || session.loadError}</p>{session.loadError && <button className="button" type="button" onClick={() => void refresh(session.key, true)}>Retry loading</button>}</div>}
+          {(sessionError || session.loadError) && <div className="chat-error" role="alert"><p>{sessionError || session.loadError}</p>{session.loadError && <button className="button" type="button" onClick={() => void refresh(session.key, true)}>Retry loading</button>}</div>}
         </div>
         <form className="chat-composer" onSubmit={send}>
           {demo && <p className="demo-readonly">Demo conversation is read-only and makes no API requests.</p>}
-          {savingOnly && <p className="demo-readonly">AI answers are paused. Save your question with its source or lesson context, then retry it from Activity after setup or the free quota resets.</p>}
+          {savingOnly && <p className="demo-readonly">AI answers are off. You can save a question now, then retry it from Activity once AI is set up or your free quota resets.</p>}
           <label htmlFor="chat-input">Question</label>
           <textarea id="chat-input" ref={composerRef} value={session.draft} onChange={(event) => { const value = event.target.value; mutate((store) => updateChatSession(store, session.key, (current) => ({ ...current, draft: value, draftVersion: current.draftVersion + 1 }))) }} placeholder={demo ? 'Open the local app to ask about your own course.' : 'Ask about the source or selected lesson moment'} disabled={demo} rows={3} onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit() } }} />
           <div className="composer-footer"><span>Enter to {savingOnly ? 'save' : 'send'}. Shift + Enter for a new line.</span><button className="send-button" type="submit" aria-label={savingOnly ? 'Save question' : 'Send question'} disabled={demo || sending || session.loading || !session.loaded || !session.draft.trim()}><IconSend size={19} /></button></div>
@@ -317,5 +322,5 @@ function AnswerReviewStatus({ messageId, jobs }: { messageId: Message['id']; job
     link.href = url; link.download = `answer-${messageId}-review.json`; link.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
-  return <div className="answer-review-status"><small>Independent factual review is pending.</small>{packet ? <button type="button" className="button compact" onClick={download}>Download local review package</button> : null}</div>
+  return <div className="answer-review-status"><small>Check important facts against the cited pages.</small>{packet ? <button type="button" className="button compact" onClick={download}>Download evidence</button> : null}</div>
 }

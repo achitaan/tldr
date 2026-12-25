@@ -41,6 +41,16 @@ Shuffle background creates a new immutable revision while preserving speech asse
 The chosen local asset, SHA-256 and offset are fixed in the revision. Clips loop
 modulo their measured duration; gameplay sound is never mixed into narration.
 
+A course with no registered footage still builds: the worker generates three quiet
+looping patterns locally with FFmpeg, registers them for that course, and uses one.
+Registered footage is always chosen first when a Short is created. Generated patterns
+are labelled as such in the upload description and contain no third-party media.
+
+In the studio, each script shows its on-screen text, narration and claims as fields
+with a checkbox for each item that needs a human check. The full JSON definition stays
+available underneath. Build and export failures appear beside the buttons as well as
+in Activity.
+
 ## Footage and reproduction
 
 The initial pool contains three excerpts from [Batty's Free Footage](https://www.youtube.com/watch?v=ZCPt78a1eLc),

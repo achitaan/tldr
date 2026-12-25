@@ -1,8 +1,7 @@
 /** Fixed-time capture of the production scene, streamed to FFmpeg without playback. */
-import { chromium } from '@playwright/test'
+import { launchBrowser } from './launch-browser.mjs'
 import { createServer } from 'node:http'
 import { readFile, writeFile, mkdir } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
 import { resolve, extname, sep, dirname } from 'node:path'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -24,10 +23,7 @@ await once(server, 'listening')
 const origin = `http://127.0.0.1:${server.address().port}`
 let browser, encoder
 try {
-  // Use the installed desktop Chrome if Chromium has not been installed separately.
-  const candidates = [process.env.TLDR_CHROMIUM_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].filter(Boolean)
-  const executablePath = candidates.find(path => existsSync(path))
-  browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) })
+  browser = await launchBrowser()
   const context = await browser.newContext({ viewport: { width: input.width, height: input.height }, deviceScaleFactor: 1, serviceWorkers: 'block' })
   await context.route('**/*', route => route.request().url().startsWith(origin + '/') ? route.continue() : route.abort())
   const page = await context.newPage()
@@ -36,14 +32,15 @@ try {
   await page.goto(origin + '/?render=1')
   await page.waitForFunction(() => typeof window.tldrRender === 'function')
   await page.evaluate(() => document.fonts.ready)
+  // Limit by frame count: a duration limit can drop the last frame of a lesson that ends just inside it.
+  const count = Math.ceil(input.manifest.duration_seconds * input.fps)
   encoder = spawn(input.ffmpeg, ['-y', '-v', 'error', '-f', 'image2pipe', '-framerate', String(input.fps), '-i', 'pipe:0', '-i', input.audio, '-i', input.captions,
     '-map', '0:v', '-map', '1:a', '-map', '2:s', '-c:v', 'libx264', '-preset', 'fast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-c:s', 'mov_text',
-    '-t', String(input.manifest.duration_seconds), '-movflags', '+faststart', input.output], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true })
+    '-frames:v', String(count), '-movflags', '+faststart', input.output], { stdio: ['pipe', 'ignore', 'pipe'], windowsHide: true })
   let encoderError = ''
   encoder.stderr.on('data', data => { encoderError = (encoderError + data).slice(-6000) })
   const exit = once(encoder, 'exit')
   encoder.stdin.on('error', () => {})
-  const count = Math.ceil(input.manifest.duration_seconds * input.fps)
   const evidence = []
   const frameFolder = resolve(dirname(input.evidence), 'frames')
   await mkdir(frameFolder, { recursive: true })
@@ -54,7 +51,7 @@ try {
     if (checkpoint) evidence.push({ frame, time, state })
     const pixels = await page.screenshot({ type: 'png' })
     if (checkpoint) await writeFile(resolve(frameFolder, `frame-${String(frame).padStart(5, '0')}.png`), pixels)
-    if (frame % 300 === 0) await writeFile(resolve(dirname(input.evidence), 'progress.json'), JSON.stringify({ frame, total: count }))
+    if (frame % 30 === 0) await writeFile(resolve(dirname(input.evidence), 'progress.json'), JSON.stringify({ frame, total: count }))
     if (!encoder.stdin.write(pixels)) await once(encoder.stdin, 'drain')
     if (errors.length) throw new Error(errors.join('\n'))
   }

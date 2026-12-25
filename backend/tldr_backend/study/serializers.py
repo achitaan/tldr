@@ -86,9 +86,17 @@ class RevisionSerializer(serializers.ModelSerializer):
     def get_poster_url(self,obj): return obj.poster.url if obj.poster else None
 
 class JobSerializer(serializers.ModelSerializer):
+    source_id = serializers.SerializerMethodField()
+    message_id = serializers.SerializerMethodField()
+    short_id = serializers.SerializerMethodField()
+    short_revision_id = serializers.SerializerMethodField()
     class Meta:
         model = Job
-        fields = ['id','course','lesson','kind','status','progress','error','result','created_at','updated_at']
+        fields = ['id','course','lesson','kind','status','progress','error','result','created_at','updated_at','source_id','message_id','short_id','short_revision_id']
+    def get_source_id(self, job): return job.payload.get('source_id') if job.kind == 'ingest' else None
+    def get_message_id(self, job): return job.payload.get('message_id') if job.kind == 'chat' else None
+    def get_short_id(self, job): return job.payload.get('short_id') if job.kind == 'short_compile' else None
+    def get_short_revision_id(self, job): return job.payload.get('short_revision_id') if job.kind == 'short_export' else None
 
 class LessonSerializer(serializers.ModelSerializer):
     def validate(self, attrs):

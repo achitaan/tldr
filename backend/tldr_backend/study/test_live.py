@@ -50,6 +50,18 @@ def mocked_speech(text, folder, cancelled):
 
 
 class LiveTests(TestCase):
+    def test_live_narration_uses_the_linux_voice(self):
+        self.voice_patch.stop()
+        from .live import speech_settings
+        try:
+            with patch('study.rendering.renderer.speech_engine', return_value='espeak-ng'):
+                self.assertEqual(speech_settings()['voice'], 'espeak-ng en-us')
+            with patch('study.rendering.renderer.speech_engine', return_value=None), \
+                    self.assertRaisesRegex(ValueError, 'Install espeak-ng'):
+                speech_settings()
+        finally:
+            self.voice_patch.start()
+
     def test_absent_draft_has_a_valid_json_null_body(self):
         lesson = Lesson.objects.create(course=Course.objects.create(name='No draft'), title='Legacy')
         response = self.client.get(f'/api/lessons/{lesson.id}/live-draft/')

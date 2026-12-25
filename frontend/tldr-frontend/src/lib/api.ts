@@ -95,7 +95,7 @@ export const api = {
     const body = new FormData()
     body.append('course', String(course))
     body.append('file', file)
-    body.append('title', file.name)
+    body.append('title', file.name.replace(/\.[^.]+$/, '') || file.name)
     return request<Source>('/sources/', { method: 'POST', body })
   },
   deleteSource: (source: Source['id']) => request<void>(`/sources/${source}/`, { method: 'DELETE' }),

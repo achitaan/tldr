@@ -55,3 +55,22 @@
 .youtube-publisher li { margin:.5rem 0; }
 .shorts-meta>.study-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.5rem; }
 @media(max-width:640px) { .shorts-meta>.study-actions { justify-content:flex-start; } .youtube-publisher>header { flex-wrap:wrap; } }
+
+.short-script,.short-script-scene { display: grid; gap: .75rem; min-width: 0; margin: .75rem 0 0; }
+.short-script textarea,.short-script input { width: 100%; font-weight: 400; }
+.shorts-definition-editor .short-script textarea { min-height: 0; font: .9rem/1.5 var(--font-ui); }
+.short-script-scene { padding-top: .75rem; border-top: 1px solid var(--line); }
+.short-advanced { margin: .75rem 0; }
+.short-advanced > summary { cursor: pointer; font-size: .82rem; }
+.short-advanced > textarea { width: 100%; margin: .5rem 0; }
+
+.short-script-check { display: grid; gap: .4rem; }
+.short-script .check-row { display: flex; align-items: flex-start; gap: .5rem; font-weight: 400; line-height: 1.45; }
+.short-script .check-row input { flex: 0 0 auto; width: 18px; min-height: 18px; height: 18px; margin: .1rem 0 0; padding: 0; }
+.shorts-studio .field-error { margin: .5rem 0 0; color: var(--danger); font-size: .8rem !important; }
+
+.sample-reels { text-align:center; }
+.sample-reels video { display:block; width:100%; height:100%; pointer-events:none; }
+.shorts-stage { width:min(100%,430px,max(208px,calc((100dvh - 285px) * .5625))); touch-action:pan-x pinch-zoom; }
+.shorts-stage[tabindex="-1"] { touch-action:auto; }
+.shorts-stage:focus-visible { outline:3px solid var(--accent); outline-offset:4px; }

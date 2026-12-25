@@ -7,7 +7,7 @@ from django.db import transaction
 from django.utils import timezone
 from .models import Job, Source, Page, Region, Conversation, Message, Lesson, Revision
 from .provider import generate_json, QuotaPaused, GenerationUnavailable
-from .retrieval import retrieve, validate_citations, image_parts, evidence_window, bind_source_assets, resolve_revision_assets
+from .retrieval import keywords, retrieve, validate_citations, image_parts, evidence_window, bind_source_assets, resolve_revision_assets
 
 TERMINAL = {'complete','failed','cancelled','paused'}
 
@@ -65,13 +65,27 @@ def merge_evidence(*groups):
         for item in group: result.setdefault(item['id'],item)
     return list(result.values())[:8]
 
+def question_evidence(course_id, conversation, payload):
+    """Follow-ups such as "explain that more simply" reuse the previous question's evidence."""
+    question, regions = payload['content'], payload.get('region_ids',[])
+    evidence = retrieve(course_id, question, regions) if keywords(question) or regions else []
+    if len(evidence) < 2:
+        user_message = payload.get('user_message_id')
+        earlier = conversation.messages.filter(role='user')
+        if user_message: earlier = earlier.filter(pk__lt=user_message)
+        for previous in earlier.order_by('-id').values_list('content', flat=True)[:3]:
+            if keywords(previous):
+                evidence = merge_evidence(evidence, retrieve(course_id, previous))
+                break
+    return evidence or retrieve(course_id, question, regions)
+
 def chat_job(job):
     from .answer_review import evidence_fingerprint, prepare_answer_review
     from .prompting import render_prompt, request_metadata
     payload = job.payload
     conversation = Conversation.objects.get(pk=payload['conversation_id'],course_id=job.course_id)
     message = Message.objects.get(pk=payload['message_id'],conversation=conversation,role='assistant')
-    evidence = retrieve(job.course_id,payload['content'],payload.get('region_ids',[]))
+    evidence = question_evidence(job.course_id, conversation, payload)
     context_evidence,context=contextual_material(job.course_id,payload.get('context',{}))
     evidence=merge_evidence(context_evidence,evidence)
     if not evidence:
