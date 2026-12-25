@@ -16,6 +16,7 @@ from django.db import connection
 
 from .content_models import ContentRevision, ContentSearchProjection
 from .models import Page, Region, Source
+from .retrieval import query_tokens
 
 
 DOCUMENT_VERSION = 1
@@ -594,7 +595,7 @@ def create_revision(source_id, base_revision_id, document, accept):
 
 def search_accepted_content(course_id, query, limit=20):
     """Search latest accepted corrections without treating them as raw quotations."""
-    tokens = [token for token in re.findall(r"\w+", query, re.UNICODE) if len(token) > 1][:12]
+    tokens = [token for token in query_tokens(query) if len(token) > 1][:12]
     if not tokens:
         return []
     query_expression = " OR ".join('"' + token.replace('"', '') + '"' for token in tokens)
@@ -644,7 +645,7 @@ def _accepted_representation(block):
 
 def retrieve_content(course_id, question, limit=4):
     """Retrieve accepted transcriptions, visibly distinct from exact raw quotations."""
-    tokens = [token.casefold() for token in re.findall(r"\w+", question, re.UNICODE) if len(token) > 1][:30]
+    tokens = [token.casefold() for token in query_tokens(question) if len(token) > 1]
     if not tokens:
         return []
     query_expression = " OR ".join('"' + token.replace('"', '') + '"' for token in tokens)
@@ -714,6 +715,28 @@ def _looks_like_equation(line):
     return has_relation and has_math_atom and len(words) <= 10 and not re.search(r"[.!?]\s+[A-Z]", text)
 
 
+LIST_ITEM_RE = re.compile(r"^(?:[-*+\u2022\u25e6\u25aa]\s+|\d+[.)]\s+)")
+NUMBERED_HEADING_RE = re.compile(r"(\d+(?:\.\d+)+)\.?\s+[A-Z].*")
+NAMED_HEADING_RE = re.compile(r"(?:Chapter|Section|Lecture|Unit|Module|Part|Appendix|Slide)\s+[A-Z0-9]+(?:\.\d+)*\s*[:.\u2013\u2014-]\s*\S.*")
+
+
+def _heading_level(line):
+    """Recognize Markdown, numbered, named and all-capitals headings in extracted text."""
+    markdown = re.fullmatch(r"(#{1,6})\s+(.+)", line)
+    if markdown:
+        return len(markdown.group(1)), markdown.group(2)
+    if len(line) > 100 or len(line.split()) > 12:
+        return None
+    if NAMED_HEADING_RE.fullmatch(line) and not line.endswith((".", ",", ";")):
+        return 1, line
+    numbered = NUMBERED_HEADING_RE.fullmatch(line)
+    if numbered and not line.endswith((".", ",", ";", ":")):
+        return min(6, numbered.group(1).count(".") + 1), line
+    if line.upper() == line and any(char.isalpha() for char in line):
+        return 2, line
+    return None
+
+
 def _coordinate_for(raw, regions):
     normalized = re.sub(r"\s+", " ", raw).strip()
     if not normalized:
@@ -778,6 +801,7 @@ def propose_extraction(source):
     for page in source.pages.select_related("extraction_metadata").prefetch_related("regions").order_by("number", "id"):
         raw_text = page.original_text if page.original_text != "" else page.text
         lines = raw_text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        wrap_width = max((len(item.strip()) for item in lines), default=0)
         index, paragraph = 0, []
 
         def flush_paragraph():
@@ -831,18 +855,16 @@ def propose_extraction(source):
                         steps = [{"id": f"{prospective_id}-s{i}", "latex": latex, "text": ""} for i, latex in enumerate(valid, 1)]
                         add(page, "derivation", "\n".join(equation_lines), {"steps": steps}, "uncertain", [issue])
                 index = lookahead; continue
-            heading = re.fullmatch(r"(#{1,6})\s+(.+)", line)
-            if heading or (len(line) <= 100 and len(line.split()) <= 12 and line.upper() == line and any(char.isalpha() for char in line)):
+            heading = _heading_level(line)
+            if heading:
                 flush_paragraph()
-                level = len(heading.group(1)) if heading else 2
-                text = heading.group(2) if heading else line
-                add(page, "heading", line, {"text": text, "level": level})
+                add(page, "heading", line, {"text": heading[1], "level": heading[0]})
                 index += 1; continue
-            if re.match(r"^(?:[-*+]\s+|\d+[.)]\s+)", line):
+            if LIST_ITEM_RE.match(line):
                 flush_paragraph(); items = []; raw_items = []
-                while index < len(lines) and re.match(r"^(?:[-*+]\s+|\d+[.)]\s+)", lines[index].strip()):
+                while index < len(lines) and LIST_ITEM_RE.match(lines[index].strip()):
                     item = lines[index].strip(); raw_items.append(item)
-                    items.append(re.sub(r"^(?:[-*+]\s+|\d+[.)]\s+)", "", item)); index += 1
+                    items.append(LIST_ITEM_RE.sub("", item)); index += 1
                 add(page, "list", "\n".join(raw_items), {"items": items}); continue
             if line.count("|") >= 2:
                 flush_paragraph(); table_lines = []
@@ -857,6 +879,9 @@ def propose_extraction(source):
                     add(page, "paragraph", "\n".join(table_lines), {"text": "\n".join(table_lines)}, "uncertain", ["Table columns could not be recovered reliably."])
                 continue
             paragraph.append(line); index += 1
+            # PDF text has no blank lines; a short line that ends a sentence closes its paragraph.
+            if source.kind == "pdf" and line.endswith((".", "!", "?")) and len(line) < wrap_width * 0.75:
+                flush_paragraph()
         flush_paragraph()
         if not raw_text.strip():
             warnings.append(f"Page {page.number} has no embedded or OCR text and needs manual extraction.")

@@ -24,9 +24,8 @@ def tesseract_command():
     import os
     import shutil
     explicit = os.getenv("TESSERACT_CMD")
-    if explicit:
-        return shutil.which(explicit)
-    found = shutil.which("tesseract")
+    # A path copied from another machine must not disable an installed Tesseract.
+    found = (shutil.which(explicit) if explicit else None) or shutil.which("tesseract")
     standard = Path(r"C:\Program Files\Tesseract-OCR\tesseract.exe")
     return found or (str(standard) if standard.is_file() else None)
 

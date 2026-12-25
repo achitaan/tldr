@@ -4,11 +4,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PY="$ROOT/backend/.venv/bin/python"
 [ -x "$PY" ] || { echo "Run scripts/setup.sh --with-renderer first." >&2; exit 1; }
-if [ -f "$ROOT/.env.local" ]; then
-  # Same rule as start.ps1: plain NAME=value lines only, never shell code.
-  grep -Evq '^\s*(#.*|[A-Z_][A-Z_0-9]*=.*|)$' "$ROOT/.env.local" && { echo "Invalid .env.local entry. Use NAME=value without shell commands." >&2; exit 1; }
-  set -a; . "$ROOT/.env.local"; set +a
-fi
+. "$ROOT/scripts/env.sh"
+load_env "$ROOT/.env.local"
 LOGS="$ROOT/artifacts/logs"; mkdir -p "$LOGS"
 PIDS=()
 cleanup() { for pid in "${PIDS[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null || true; done; }

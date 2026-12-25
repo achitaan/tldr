@@ -12,7 +12,24 @@ from .models import Page, Region, RuntimeState
 
 def ensure_fts():
     with connection.cursor() as cur:
-        cur.execute('CREATE VIRTUAL TABLE IF NOT EXISTS study_page_fts USING fts5(text, course UNINDEXED)')
+        cur.execute('CREATE VIRTUAL TABLE IF NOT EXISTS study_page_fts USING fts5(text, course UNINDEXED, tokenize="porter unicode61")')
+
+# Function words match almost every page, so they would present unrelated pages as evidence.
+STOPWORDS = frozenset("""a about after all also am an and any are as at be because been before being between both but by can could did do
+does doing during each for from had has have having he her here him his how i if in into is it its just me more most my no nor not of
+off on once only or other our out over own please same she should so some such tell than that the their them then there these they
+this those through to too under up us very was we were what when where which while who whom why will with would you your""".split())
+
+
+def query_tokens(question, limit=30):
+    """Return the meaningful search words, or every word when nothing else remains."""
+    tokens = re.findall(r'\w+', question, flags=re.UNICODE)
+    return (keywords(question) or tokens)[:limit]
+
+
+def keywords(question):
+    return [token for token in re.findall(r'\w+', question, flags=re.UNICODE) if token.casefold() not in STOPWORDS]
+
 
 def embedding(text):
     if os.getenv('TLDR_OLLAMA_EMBEDDINGS') != '1':
@@ -59,7 +76,7 @@ def evidence_window(text,tokens,limit=6000):
 
 def retrieve(course_id, question, region_ids=(), limit=8):
     ensure_fts()
-    tokens = re.findall(r'\w+', question, flags=re.UNICODE)[:30]
+    tokens = query_tokens(question)
     ids = []
     if tokens:
         query = ' OR '.join('"' + token.replace('"','') + '"' for token in tokens)
@@ -93,6 +110,26 @@ def retrieve(course_id, question, region_ids=(), limit=8):
     accepted = retrieve_content(course_id, question, limit=min(4, limit))
     return (evidence[:max(0, limit-len(accepted))] + accepted)[:limit]
 
+QUOTE_VARIANTS = {"'": "['\u2018\u2019]", '"': '["\u201c\u201d]', '-': '[-\u2010\u2011\u2012\u2013]'}
+QUOTE_VARIANTS.update({'\u2018': QUOTE_VARIANTS["'"], '\u2019': QUOTE_VARIANTS["'"], '\u201c': QUOTE_VARIANTS['"'],
+                       '\u201d': QUOTE_VARIANTS['"'], '\u2010': QUOTE_VARIANTS['-'], '\u2011': QUOTE_VARIANTS['-'],
+                       '\u2012': QUOTE_VARIANTS['-'], '\u2013': QUOTE_VARIANTS['-']})
+
+def source_quote(quote, text):
+    """Locate a quote and return the source's own characters, or None.
+
+    Extracted PDF text wraps sentences across lines, so whitespace and typographic
+    quote or hyphen variants may differ. Every word must still match in order.
+    """
+    if quote in text:
+        return quote
+    words = quote.split()
+    if not words:
+        return None
+    pattern = r'\s+'.join(''.join(QUOTE_VARIANTS.get(char) or re.escape(char) for char in word) for word in words)
+    match = re.search(pattern, text)
+    return match.group(0) if match else None
+
 def validate_citations(citations, evidence):
     if not isinstance(citations,list) or len(citations)>30:
         raise ValueError('Invalid citations.')
@@ -106,8 +143,11 @@ def validate_citations(citations, evidence):
                       and e.get('content_revision_id')==item.get('content_revision_id')
                       and e.get('block_id')==item.get('block_id')), None)
         visual = bool(match and match.get('image_supplied') and item.get('visual') is True and item.get('region_id') and quote == '' and not match['text'].strip())
-        if not visual and (not match or not isinstance(quote,str) or not quote.strip() or len(quote)>1200 or quote not in match['text']):
-            raise ValueError('A citation did not match the retrieved source exactly.')
+        if not visual:
+            usable = match and isinstance(quote,str) and quote.strip() and len(quote)<=1200
+            quote = source_quote(quote, match['text']) if usable else None
+            if quote is None:
+                raise ValueError('A citation did not match the retrieved source exactly.')
         validated.append({k:v for k,v in match.items() if k not in ('text','id','image_supplied')} | {'quote':quote, 'visual':visual})
     return validated
 

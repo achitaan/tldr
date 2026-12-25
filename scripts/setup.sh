@@ -11,6 +11,7 @@ if [ "${1:-}" = "--with-renderer" ]; then
   command -v ffmpeg >/dev/null || echo "note: install ffmpeg and espeak-ng (apt-get install ffmpeg espeak-ng libcairo2-dev libpango1.0-dev pkg-config) for local video rendering" >&2
 fi
 (cd frontend/tldr-frontend && npm ci)
-[ -f .env.local ] && set -a && . ./.env.local && set +a
+. "$ROOT/scripts/env.sh"
+load_env "$ROOT/.env.local"
 (cd backend/tldr_backend && "$ROOT/backend/.venv/bin/python" manage.py migrate --noinput)
 echo "Setup complete. Run scripts/start.sh. AI remains disabled until configured in .env.local."
