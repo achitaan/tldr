@@ -55,3 +55,9 @@
 .youtube-publisher li { margin:.5rem 0; }
 .shorts-meta>.study-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.5rem; }
 @media(max-width:640px) { .shorts-meta>.study-actions { justify-content:flex-start; } .youtube-publisher>header { flex-wrap:wrap; } }
+
+.sample-reels { text-align:center; }
+.sample-reels video { display:block; width:100%; height:100%; pointer-events:none; }
+.shorts-stage { width:min(100%,430px,max(208px,calc((100dvh - 285px) * .5625))); touch-action:pan-x pinch-zoom; }
+.shorts-stage[tabindex="-1"] { touch-action:auto; }
+.shorts-stage:focus-visible { outline:3px solid var(--accent); outline-offset:4px; }

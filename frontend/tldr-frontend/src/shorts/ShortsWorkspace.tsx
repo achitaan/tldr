@@ -1,3 +1,5 @@
+import { ReelStage } from './ReelStage'
+import { SampleReels } from './SampleReels'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { Job } from '../types'
 import type { LiveDefinition } from '../study/types'
@@ -47,7 +49,6 @@ export function ShortsWorkspace({ courseId, active, context, onContextConsumed, 
   const [youtubeTarget, setYoutubeTarget] = useState<ShortRevision>()
   const audioRef = useRef<HTMLAudioElement>(null)
   const workspaceRef = useRef<HTMLElement>(null)
-  const swipeStart = useRef<number>()
   const autoAdvance = useRef(false)
   const lastPersistedSecond = useRef(-1)
   const editorHydration = useRef('')
@@ -301,15 +302,15 @@ export function ShortsWorkspace({ courseId, active, context, onContextConsumed, 
   }
 
   return <section ref={workspaceRef} className="shorts-workspace" aria-label="Course Shorts">
-    <header className="shorts-header"><div><span className="study-eyebrow">Course-only study feed</span><h1>Shorts</h1><p>Approved course explanations, in series order. Watching never marks a concept mastered.</p></div><button className="study-button" type="button" onClick={() => setStudioOpen((value) => !value)} aria-expanded={studioOpen}>{studioOpen ? 'Close studio' : 'Shorts studio'}</button></header>
+    <header className="shorts-header"><div><h1>Shorts</h1><p>{!feed.length && !loading && !error && !studioOpen ? 'Sample clips · Scroll or swipe to switch. Approved course Shorts will appear here.' : 'Approved course explanations, in series order.'}</p></div><button className="study-button" type="button" onClick={() => setStudioOpen((value) => !value)} aria-expanded={studioOpen}>{studioOpen ? 'Close studio' : 'Shorts studio'}</button></header>
     {loading ? <div className="shorts-empty" role="status">Loading course Shorts…</div> : error ? <div className="shorts-empty" role="alert"><strong>Shorts unavailable</strong><p>{error}</p><button className="study-button" type="button" onClick={() => void load()}>Try again</button></div> : feed.length && current ? <>
       <div className="shorts-feed">
-        <div className="shorts-stage" onPointerDown={(event) => { swipeStart.current = event.clientY }} onPointerCancel={() => { swipeStart.current = undefined }} onPointerUp={(event) => { const start = swipeStart.current; swipeStart.current = undefined; if (start === undefined || Math.abs(start - event.clientY) < 48) return; move(start > event.clientY ? 1 : -1) }}><ShortComposition definition={current.revision.definition} manifest={current.revision.manifest} time={time} playing={active && playing} captions={captions} /></div>
+        <ReelStage enabled={active && feed.length > 1} title={current.revision.title} onMove={direction => move(direction, playing)}><ShortComposition definition={current.revision.definition} manifest={current.revision.manifest} time={time} playing={active && playing} captions={captions} /></ReelStage>
         <audio ref={audioRef} key={current.revision.id} src={current.revision.manifest.audio_url} muted={muted} preload="metadata" onCanPlay={() => { if (autoAdvance.current && active) { autoAdvance.current = false; startPlayback() } }} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onTimeUpdate={(event) => { const next = event.currentTarget.currentTime; setTime(next); const second = Math.floor(next); if (second > 0 && second % 3 === 0 && second !== lastPersistedSecond.current) { lastPersistedSecond.current = second; persistSession(next) } }} onEnded={handleEnded} />
         <div className="shorts-controls"><button type="button" onClick={() => move(-1)} aria-label="Previous short">Previous</button><button className="shorts-play" type="button" onClick={playing ? () => audioRef.current?.pause() : startPlayback}>{playing ? 'Pause' : time > 0 ? 'Resume' : 'Play'}</button><button type="button" onClick={() => move(1)} aria-label="Next short">Next</button><button type="button" onClick={replay}>Replay</button><button type="button" aria-pressed={captions} onClick={() => setCaptions((value) => !value)}>Captions {captions ? 'on' : 'off'}</button><button type="button" aria-pressed={muted} onClick={() => { const next = !muted; setMuted(next); if (audioRef.current) audioRef.current.muted = next }}>Sound {muted ? 'off' : 'on'}</button></div>
         <div className="shorts-meta"><div><strong>{current.series.title}</strong><span>Part {current.revision.part_index} of {current.revision.part_count} · {feedIndex + 1} of {feed.length}</span></div><div className="study-actions"><button className="study-button primary compact" type="button" onClick={() => openYoutube(current.revision)}>Upload to YouTube</button><button className="study-button compact" type="button" onClick={() => { audioRef.current?.pause(); setPlaying(false); persistSession(); onOpenBinding(bindingForShort(current)) }}>Open full explanation</button></div></div>
       </div>
-    </> : <div className="shorts-empty"><strong>No approved Shorts yet</strong><p>Create a bounded series from accepted notes or a saved lesson, then review and compile each exact version.</p><button className="study-button primary" type="button" onClick={() => setStudioOpen(true)}>Open Shorts studio</button></div>}
+    </> : studioOpen ? null : <SampleReels active={active} />}
 
     <YouTubePublisher key={courseId} courseId={courseId} active={active} revision={youtubeTarget} onClose={() => setYoutubeTarget(undefined)} onJobCreated={onJobCreated} onNotice={onNotice} onReview={(shortId) => {
       if (dirty && selectedShortId !== shortId && !window.confirm('Discard the unsaved short definition?')) return

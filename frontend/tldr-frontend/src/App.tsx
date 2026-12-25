@@ -26,6 +26,7 @@ import { GenerateLessonPanel } from './components/GenerateLessonPanel'
 import { documentScope, lessonMatchesScope, resolveStudyScope, type ReadingScope } from './lib/studyScope'
 import { studyApi } from './study/api'
 import type { ContentRevision, LiveDefinition, LiveRevision } from './study/types'
+import { SampleReels } from './shorts/SampleReels'
 import { ShortsWorkspace } from './shorts/ShortsWorkspace'
 import type { MakeShortsContext, ShortBinding, ShortRevision } from './shorts/types'
 import { StudySidebar, type StudySidebarTab, type ReadingSelection } from './components/NotesMargin'
@@ -216,7 +217,7 @@ function CourseWorkspace({ course, courses, sidebarOpen, narrow, onCloseSidebar,
   const [bundle, setBundle] = useState<CourseBundle>(demo ? bundleForDemoCourse(course.id) : emptyBundle)
   const [loading, setLoading] = useState(!demo)
   const [error, setError] = useState<string>()
-  const [tab, setTab] = useState<WorkspaceTab>(initialRevision !== undefined && String(course.id) === initialCourse ? 'lessons' : 'notes')
+  const [tab, setTab] = useState<WorkspaceTab>(new URLSearchParams(window.location.search).get('tab') === 'shorts' ? 'shorts' : initialRevision !== undefined && String(course.id) === initialCourse ? 'lessons' : 'notes')
   const [notesMode, setNotesMode] = useState<'notes' | 'original'>('notes')
   const [showJobs, setShowJobs] = useState(false)
   const [chatOpen, setChatOpen] = useState(() => !narrow)
@@ -665,7 +666,7 @@ function CourseWorkspace({ course, courses, sidebarOpen, narrow, onCloseSidebar,
       <div>
         <button className={tab === 'notes' ? 'workspace-tab active' : 'workspace-tab'} type="button" aria-current={tab === 'notes' ? 'page' : undefined} onClick={() => activateTab('notes')}><IconFileText size={18} aria-hidden="true" /> Notes</button>
         <button className={tab === 'lessons' ? 'workspace-tab active' : 'workspace-tab'} type="button" aria-current={tab === 'lessons' ? 'page' : undefined} onClick={() => activateTab('lessons')}><IconMovie size={18} aria-hidden="true" /> Lessons</button>
-        {!demo && <button className={tab === 'shorts' ? 'workspace-tab active' : 'workspace-tab'} type="button" aria-current={tab === 'shorts' ? 'page' : undefined} onClick={() => activateTab('shorts')}><IconMovie size={18} aria-hidden="true" /> Shorts</button>}
+        <button className={tab === 'shorts' ? 'workspace-tab active' : 'workspace-tab'} type="button" aria-current={tab === 'shorts' ? 'page' : undefined} onClick={() => activateTab('shorts')}><IconMovie size={18} aria-hidden="true" /> Shorts</button>
         <button className={tab === 'study' ? 'workspace-tab active' : 'workspace-tab'} type="button" aria-current={tab === 'study' ? 'page' : undefined} onClick={() => activateTab('study')}><IconBooks size={18} aria-hidden="true" /> Study tools</button>
       </div>
       <div className="course-actions">
@@ -719,7 +720,12 @@ function CourseWorkspace({ course, courses, sidebarOpen, narrow, onCloseSidebar,
             {!demo && <div hidden={selectedLesson?.format !== 'live_scene_v1'}><LiveStudyWorkspace courseId={Number(course.id)} active={tab === 'lessons' && selectedLesson?.format === 'live_scene_v1' && !lessonAuthoring} view={lessonAuthoring ? 'script' : 'lesson'} selectedLessonId={selectedLesson ? Number(selectedLesson.lessonId) : undefined} selectedRevisionId={selectedLesson?.revisionId !== undefined ? Number(selectedLesson.revisionId) : undefined} seekBinding={lessonSeekBinding} hideChrome onNotice={onNotice} onJobCreated={addJob} onDirtyChange={setLiveDirty} onMakeShorts={(revision) => makeShorts({ kind: 'lesson', lessonRevisionId: revision.id, contentRevisionIds: revision.live_definition.content_refs.map((ref) => ref.content_revision_id), label: revision.live_definition.title })} onContext={(context) => { attachToTutor({ videoContext: { ...context, label: 'Live lesson at ' + context.time_seconds.toFixed(1) + 's' } }); onNotice('Displayed model and lesson moment attached to the tutor.') }} /></div>}
           </div>
 
-          {!demo && <div ref={(node) => { viewRefs.current.shorts = node }} className="workspace-view shorts-view" hidden={tab !== 'shorts'}><ShortsWorkspace courseId={Number(course.id)} active={tab === 'shorts'} context={shortsContext} onVisibleRevision={setVisibleShort} onContextConsumed={() => setShortsContext(undefined)} onOpenBinding={(binding) => void openShortBinding(binding)} onJobCreated={addJob} onNotice={onNotice} onDirtyChange={setShortsDirty} refreshKey={shortsRefreshKey} /></div>}
+          <div ref={(node) => { viewRefs.current.shorts = node }} className="workspace-view shorts-view" hidden={tab !== 'shorts'}>
+            {demo ? <section className="shorts-workspace" aria-label="Sample Shorts">
+              <header className="shorts-header"><div><h1>Shorts</h1><p>Scroll or swipe over a sample to switch clips.</p></div></header>
+              <SampleReels active={tab === 'shorts'} />
+            </section> : <ShortsWorkspace courseId={Number(course.id)} active={tab === 'shorts'} context={shortsContext} onVisibleRevision={setVisibleShort} onContextConsumed={() => setShortsContext(undefined)} onOpenBinding={(binding) => void openShortBinding(binding)} onJobCreated={addJob} onNotice={onNotice} onDirtyChange={setShortsDirty} refreshKey={shortsRefreshKey} />}
+          </div>
 
           <div ref={(node) => { viewRefs.current.study = node }} className="workspace-view study-view" hidden={tab !== 'study'}><StudyTools courseId={course.id} items={bundle.studyItems} demo={demo} onItemsChange={(studyItems) => updateBundle((value) => ({ ...value, studyItems }))} onNotice={onNotice} /></div>
         </div>
